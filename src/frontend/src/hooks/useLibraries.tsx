@@ -1,37 +1,15 @@
+import type {
+  CreatedLibrary,
+  DiscoverDirectory,
+  DiscoverResult,
+  Library,
+} from '@shared/dto/libraries';
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { type ApiResult, api } from '../services/api';
+import { api } from '../services/api';
 import { useAuth } from './useAuth';
 
-interface Library {
-  id: string;
-  name: string;
-  path: string;
-  ownerId: string;
-  config: any;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** `POST /libraries` echoes back only the identity fields, not the full record. */
-export interface CreatedLibrary {
-  id: string;
-  name: string;
-  path: string;
-}
-
-export interface DiscoverDirectory {
-  name: string;
-  path: string;
-  registered: boolean;
-  libraryId: string | null;
-}
-
-export interface DiscoverResult {
-  currentPath: string;
-  parentPath: string | null;
-  currentRegistered: boolean;
-  directories: DiscoverDirectory[];
-}
+// 外部 import 路径保持兼容（Dashboard.tsx 等从本模块引用这些类型）。
+export type { CreatedLibrary, DiscoverDirectory, DiscoverResult };
 
 interface LibraryContextType {
   libraries: Library[];
@@ -65,7 +43,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const fetchLibraries = useCallback(async () => {
     setLoading(true);
     try {
-      const response = (await api.get('/libraries')) as unknown as ApiResult<Library[]>;
+      const response = await api.get<Library[]>('/libraries');
       if (response.success) {
         setLibraries(response.data);
         const saved = localStorage.getItem('currentLibraryId');
@@ -84,7 +62,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const createLibrary = async (data: any) => {
-    const response = (await api.post('/libraries', data)) as unknown as ApiResult<CreatedLibrary>;
+    const response = await api.post<CreatedLibrary>('/libraries', data);
     if (response.success) {
       await fetchLibraries();
       return response.data;
@@ -93,7 +71,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   };
 
   const updateLibrary = async (id: string, data: any) => {
-    const response = (await api.patch(`/libraries/${id}`, data)) as unknown as ApiResult<void>;
+    const response = await api.patch<void>(`/libraries/${id}`, data);
     if (response.success) {
       await fetchLibraries();
     } else {
@@ -102,7 +80,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteLibrary = async (id: string) => {
-    const response = (await api.delete(`/libraries/${id}`)) as unknown as ApiResult<void>;
+    const response = await api.delete<void>(`/libraries/${id}`);
     if (response.success) {
       await fetchLibraries();
     } else {
@@ -111,9 +89,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   };
 
   const discoverLibraryDirs = async (path?: string): Promise<DiscoverResult> => {
-    const response = (await api.get('/libraries/discover', {
+    const response = await api.get<DiscoverResult>('/libraries/discover', {
       params: { path },
-    })) as unknown as ApiResult<DiscoverResult>;
+    });
     if (response.success) {
       return response.data;
     }

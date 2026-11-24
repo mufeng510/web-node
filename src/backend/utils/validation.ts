@@ -20,59 +20,13 @@ export const UpdateUserSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-// Library schemas
-export const CreateLibrarySchema = z.object({
-  name: z.string().min(1).max(255),
-  path: z.string().min(1),
-  git: z
-    .object({
-      enabled: z.boolean().default(false),
-      remoteUrl: z.string().url().optional().or(z.literal('')),
-      branch: z.string().default('main'),
-      authType: z.enum(['none', 'https', 'ssh']).default('none'),
-      credentials: z.string().optional(),
-      autoBackup: z.boolean().default(true),
-      autoBackupSchedule: z.string().default('0 * * * *'),
-    })
-    .optional(),
-  aiIndex: z
-    .object({
-      enabled: z.boolean().default(true),
-      providerId: z.string().min(1).optional(),
-      embedModel: z.string().optional(),
-      chunkSize: z.number().int().positive().default(512),
-      chunkOverlap: z.number().int().nonnegative().default(50),
-      excludePatterns: z.array(z.string()).default(['.obsidian/**', '.git/**', '.webnote/**']),
-    })
-    .optional(),
-  attachments: z
-    .object({
-      defaultDir: z.string().default('attachments'),
-      allowedTypes: z
-        .array(z.string())
-        .default(['image/*', 'application/pdf', 'application/zip', 'audio/*', 'video/*']),
-    })
-    .optional(),
-  visibility: z
-    .object({
-      showHiddenFiles: z.boolean().default(false),
-      showObsidianDir: z.boolean().default(false),
-      showGitDir: z.boolean().default(false),
-    })
-    .optional(),
-  readOnly: z.boolean().default(false),
-});
-
-export const UpdateLibrarySchema = CreateLibrarySchema.partial().omit({ path: true });
-
-export const LibraryShareSchema = z.object({
-  userId: z.string().min(1),
-  permission: z.enum(['read', 'write', 'admin']).default('write'),
-});
-
-export const TransferOwnershipSchema = z.object({
-  newOwnerId: z.string().min(1),
-});
+// Library schemas — 单一来源在 @shared/schemas/libraries，旧命名保留为兼容别名。
+export {
+  createLibrarySchema as CreateLibrarySchema,
+  shareLibrarySchema as LibraryShareSchema,
+  transferOwnershipSchema as TransferOwnershipSchema,
+  updateLibrarySchema as UpdateLibrarySchema,
+} from '@shared/schemas/libraries';
 
 // File schemas
 export const CreateFileSchema = z.object({

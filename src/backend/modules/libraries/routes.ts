@@ -1,9 +1,16 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { zValidator } from '@hono/zod-validator';
+import { ok } from '@shared/envelope';
+import {
+  createLibrarySchema,
+  discoverQuerySchema,
+  shareLibrarySchema,
+  transferOwnershipSchema,
+  updateLibrarySchema,
+} from '@shared/schemas/libraries';
 import { and, eq, notInArray } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { getEnv } from '../../config/env.js';
 import { getDb } from '../../db/index.js';
 import { aiIndexes } from '../../db/schema/ai_index.js';
@@ -40,383 +47,279 @@ libraryRoutes.get('/', async (c) => {
   const userRole = c.get('userRole');
   const libs: Library[] = await getAccessibleLibraries(userId, userRole);
 
-  return c.json({
-    success: true,
-    data: libs.map((l) => ({
-      id: l.id,
-      name: l.name,
-      path: l.path,
-      ownerId: l.ownerId,
-      config: l.config,
-      createdAt: l.createdAt,
-      updatedAt: l.updatedAt,
-    })),
-  });
+  return c.json(
+    ok(
+      libs.map((l) => ({
+        id: l.id,
+        name: l.name,
+        path: l.path,
+        ownerId: l.ownerId,
+        config: l.config,
+        createdAt: l.createdAt,
+        updatedAt: l.updatedAt,
+      }))
+    )
+  );
 });
 
-libraryRoutes.post(
-  '/',
-  zValidator(
-    'json',
-    z.object({
-      name: z.string().min(1).max(255),
-      path: z.string().min(1),
-      git: z
-        .object({
-          enabled: z.boolean().default(false),
-          remoteUrl: z.string().url().optional().or(z.literal('')),
-          branch: z.string().default('main'),
-          authType: z.enum(['none', 'https', 'ssh']).default('none'),
-          credentials: z.string().optional(),
-          autoBackup: z.boolean().default(true),
-          autoBackupSchedule: z.string().default('0 * * * *'),
-        })
-        .optional(),
-      aiIndex: z
-        .object({
-          enabled: z.boolean().default(true),
-          providerId: z.string().min(1).optional(),
-          embedModel: z.string().optional(),
-          chunkSize: z.number().int().positive().default(512),
-          chunkOverlap: z.number().int().nonnegative().default(50),
-          excludePatterns: z.array(z.string()).default(['.obsidian/**', '.git/**', '.webnote/**']),
-        })
-        .optional(),
-      attachments: z
-        .object({
-          defaultDir: z.string().default('attachments'),
-          allowedTypes: z
-            .array(z.string())
-            .default(['image/*', 'application/pdf', 'application/zip', 'audio/*', 'video/*']),
-        })
-        .optional(),
-      visibility: z
-        .object({
-          showHiddenFiles: z.boolean().default(false),
-          showObsidianDir: z.boolean().default(false),
-          showGitDir: z.boolean().default(false),
-        })
-        .optional(),
-      readOnly: z.boolean().default(false),
-    })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const data = c.req.valid('json');
-    const db = getDb();
-    const env = getEnv();
+libraryRoutes.post('/', zValidator('json', createLibrarySchema), async (c) => {
+  const userId = c.get('userId');
+  const data = c.req.valid('json');
+  const db = getDb();
+  const env = getEnv();
 
-    const fullPath = `${env.DATA_ROOT}/${data.path}`.replace(/\/+/g, '/');
+  const fullPath = `${env.DATA_ROOT}/${data.path}`.replace(/\/+/g, '/');
 
-    const existing = await db.query.libraries.findFirst({
-      where: eq(libraries.path, fullPath),
-    });
-    if (existing) throw new ValidationError('Library already registered at this path');
+  const existing = await db.query.libraries.findFirst({
+    where: eq(libraries.path, fullPath),
+  });
+  if (existing) throw new ValidationError('Library already registered at this path');
 
-    const libraryId = createId();
-    await db.insert(libraries).values({
-      id: libraryId,
-      name: data.name,
-      path: fullPath,
-      ownerId: userId,
-      config: {},
-      gitConfig: data.git ? encryptGitConfig(data.git) : null,
-      aiIndexConfig: data.aiIndex,
-    });
+  const libraryId = createId();
+  await db.insert(libraries).values({
+    id: libraryId,
+    name: data.name,
+    path: fullPath,
+    ownerId: userId,
+    config: {},
+    gitConfig: data.git ? encryptGitConfig(data.git) : null,
+    aiIndexConfig: data.aiIndex,
+  });
 
-    // Preserve existing .webnote/config.json if present; only initialize if missing
-    const existingConfig = await readLibraryConfig(fullPath);
-    if (!existingConfig) {
-      await initializeLibraryConfig(fullPath, data.name, userId);
-      const created = await readLibraryConfig(fullPath);
-      if (created) {
-        if (data.attachments) created.attachments = { ...created.attachments, ...data.attachments };
-        if (data.visibility) created.visibility = { ...created.visibility, ...data.visibility };
-        if (data.readOnly !== undefined) created.readOnly = data.readOnly;
-        await writeLibraryConfig(fullPath, created);
-      }
-    } else if (existingConfig.name !== data.name) {
-      // Optionally update name in existing config
-      existingConfig.name = data.name;
-      await writeLibraryConfig(fullPath, existingConfig);
+  // Preserve existing .webnote/config.json if present; only initialize if missing
+  const existingConfig = await readLibraryConfig(fullPath);
+  if (!existingConfig) {
+    await initializeLibraryConfig(fullPath, data.name, userId);
+    const created = await readLibraryConfig(fullPath);
+    if (created) {
+      if (data.attachments) created.attachments = { ...created.attachments, ...data.attachments };
+      if (data.visibility) created.visibility = { ...created.visibility, ...data.visibility };
+      if (data.readOnly !== undefined) created.readOnly = data.readOnly;
+      await writeLibraryConfig(fullPath, created);
     }
-
-    if (data.git?.enabled) {
-      await db.insert(gitConfigs).values({
-        id: createId(),
-        libraryId,
-        remoteUrl: data.git.remoteUrl,
-        branch: data.git.branch,
-        authType: data.git.authType,
-        credentials: data.git.credentials ? encrypt(data.git.credentials) : null,
-        autoBackup: data.git.autoBackup,
-        autoBackupSchedule: data.git.autoBackupSchedule,
-      });
-    }
-
-    if (data.aiIndex?.enabled) {
-      await db.insert(aiIndexes).values({
-        id: createId(),
-        libraryId,
-        providerId: data.aiIndex.providerId,
-        // `ai_indexes.embed_model` is NOT NULL; same default as the index rebuild route.
-        embedModel: data.aiIndex.embedModel || 'text-embedding-3-small',
-        status: 'idle',
-      });
-    }
-
-    startLibraryWatcher(libraryId, fullPath);
-
-    auditLog({
-      userId,
-      action: 'library.create',
-      resourceType: 'library',
-      resourceId: libraryId,
-      metadata: { name: data.name, path: fullPath },
-    });
-
-    return c.json({ success: true, data: { id: libraryId, name: data.name, path: fullPath } }, 201);
+  } else if (existingConfig.name !== data.name) {
+    // Optionally update name in existing config
+    existingConfig.name = data.name;
+    await writeLibraryConfig(fullPath, existingConfig);
   }
-);
 
-libraryRoutes.get(
-  '/discover',
-  zValidator(
-    'query',
-    z.object({
-      path: z.string().optional().default(''),
-    })
-  ),
-  async (c) => {
-    const { path: relPath } = c.req.valid('query');
-    const db = getDb();
+  if (data.git?.enabled) {
+    await db.insert(gitConfigs).values({
+      id: createId(),
+      libraryId,
+      remoteUrl: data.git.remoteUrl,
+      branch: data.git.branch,
+      authType: data.git.authType,
+      credentials: data.git.credentials ? encrypt(data.git.credentials) : null,
+      autoBackup: data.git.autoBackup,
+      autoBackupSchedule: data.git.autoBackupSchedule,
+    });
+  }
 
-    const resolvedPath = getLibraryRoot(relPath);
-    const env = getEnv();
-    const dataRoot = env.DATA_ROOT;
+  if (data.aiIndex?.enabled) {
+    await db.insert(aiIndexes).values({
+      id: createId(),
+      libraryId,
+      providerId: data.aiIndex.providerId,
+      // `ai_indexes.embed_model` is NOT NULL; same default as the index rebuild route.
+      embedModel: data.aiIndex.embedModel || 'text-embedding-3-small',
+      status: 'idle',
+    });
+  }
 
-    const currentPath = relPath.replace(/\/+/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+  startLibraryWatcher(libraryId, fullPath);
 
-    let parentPath: string | null = null;
-    if (currentPath) {
-      const parts = currentPath.split('/');
-      if (parts.length > 1) {
-        parentPath = parts.slice(0, -1).join('/');
-      } else {
-        parentPath = '';
-      }
+  auditLog({
+    userId,
+    action: 'library.create',
+    resourceType: 'library',
+    resourceId: libraryId,
+    metadata: { name: data.name, path: fullPath },
+  });
+
+  return c.json(ok({ id: libraryId, name: data.name, path: fullPath }), 201);
+});
+
+libraryRoutes.get('/discover', zValidator('query', discoverQuerySchema), async (c) => {
+  const { path: relPath } = c.req.valid('query');
+  const db = getDb();
+
+  const resolvedPath = getLibraryRoot(relPath);
+  const env = getEnv();
+  const dataRoot = env.DATA_ROOT;
+
+  const currentPath = relPath.replace(/\/+/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+
+  let parentPath: string | null = null;
+  if (currentPath) {
+    const parts = currentPath.split('/');
+    if (parts.length > 1) {
+      parentPath = parts.slice(0, -1).join('/');
+    } else {
+      parentPath = '';
     }
+  }
 
-    const allLibraries = await db.select().from(libraries);
-    const registeredByResolved = new Map(allLibraries.map((l) => [resolve(l.path), l.id] as const));
+  const allLibraries = await db.select().from(libraries);
+  const registeredByResolved = new Map(allLibraries.map((l) => [resolve(l.path), l.id] as const));
 
-    let entries: string[] = [];
+  let entries: string[] = [];
+  try {
+    entries = await readdir(resolvedPath);
+  } catch {
+    entries = [];
+  }
+
+  const directories: {
+    name: string;
+    path: string;
+    registered: boolean;
+    libraryId: string | null;
+  }[] = [];
+  for (const entry of entries) {
+    if (entry.startsWith('.')) continue;
+
+    const entryAbsPath = join(resolvedPath, entry);
+    let isDir = false;
+
     try {
-      entries = await readdir(resolvedPath);
+      const stats = await stat(entryAbsPath);
+      isDir = stats.isDirectory();
     } catch {
-      entries = [];
+      continue;
     }
 
-    const directories: {
-      name: string;
-      path: string;
-      registered: boolean;
-      libraryId: string | null;
-    }[] = [];
-    for (const entry of entries) {
-      if (entry.startsWith('.')) continue;
+    if (!isDir) continue;
 
-      const entryAbsPath = join(resolvedPath, entry);
-      let isDir = false;
+    const entryRelPath = currentPath ? `${currentPath}/${entry}` : entry;
+    const libraryId = registeredByResolved.get(resolve(entryAbsPath)) ?? null;
 
-      try {
-        const stats = await stat(entryAbsPath);
-        isDir = stats.isDirectory();
-      } catch {
-        continue;
-      }
-
-      if (!isDir) continue;
-
-      const entryRelPath = currentPath ? `${currentPath}/${entry}` : entry;
-      const libraryId = registeredByResolved.get(resolve(entryAbsPath)) ?? null;
-
-      directories.push({
-        name: entry,
-        path: entryRelPath,
-        registered: libraryId !== null,
-        libraryId,
-      });
-    }
-
-    directories.sort((a, b) => a.name.localeCompare(b.name));
-
-    return c.json({
-      success: true,
-      data: {
-        currentPath,
-        parentPath,
-        currentRegistered: registeredByResolved.has(resolvedPath),
-        directories,
-      },
+    directories.push({
+      name: entry,
+      path: entryRelPath,
+      registered: libraryId !== null,
+      libraryId,
     });
   }
-);
+
+  directories.sort((a, b) => a.name.localeCompare(b.name));
+
+  return c.json({
+    success: true,
+    data: {
+      currentPath,
+      parentPath,
+      currentRegistered: registeredByResolved.has(resolvedPath),
+      directories,
+    },
+  });
+});
 
 libraryRoutes.get('/:id', async (c) => {
   const userId = c.get('userId');
   const { library } = await checkLibraryAccess(userId, c.req.param('id'));
 
-  return c.json({
-    success: true,
-    data: {
+  return c.json(
+    ok({
       id: library.id,
       name: library.name,
       path: library.path,
       ownerId: library.ownerId,
       config: library.config,
-    },
-  });
+    })
+  );
 });
 
-libraryRoutes.patch(
-  '/:id',
-  zValidator(
-    'json',
-    z.object({
-      name: z.string().min(1).max(255).optional(),
-      git: z
-        .object({
-          enabled: z.boolean().optional(),
-          remoteUrl: z.string().url().optional().or(z.literal('')),
-          branch: z.string().optional(),
-          authType: z.enum(['none', 'https', 'ssh']).optional(),
-          credentials: z.string().optional(),
-          autoBackup: z.boolean().optional(),
-          autoBackupSchedule: z.string().optional(),
-        })
-        .optional(),
-      aiIndex: z
-        .object({
-          enabled: z.boolean().optional(),
-          providerId: z.string().min(1).optional(),
-          embedModel: z.string().optional(),
-          chunkSize: z.number().int().positive().optional(),
-          chunkOverlap: z.number().int().nonnegative().optional(),
-          excludePatterns: z.array(z.string()).optional(),
-        })
-        .optional(),
-      attachments: z
-        .object({
-          defaultDir: z.string().optional(),
-          allowedTypes: z.array(z.string()).optional(),
-        })
-        .optional(),
-      visibility: z
-        .object({
-          showHiddenFiles: z.boolean().optional(),
-          showObsidianDir: z.boolean().optional(),
-          showGitDir: z.boolean().optional(),
-        })
-        .optional(),
-      readOnly: z.boolean().optional(),
-    })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const libraryId = c.req.param('id');
-    const data = c.req.valid('json');
-    const db = getDb();
+libraryRoutes.patch('/:id', zValidator('json', updateLibrarySchema), async (c) => {
+  const userId = c.get('userId');
+  const libraryId = c.req.param('id');
+  const data = c.req.valid('json');
+  const db = getDb();
 
-    const { library } = await checkLibraryAccess(userId, libraryId, 'admin');
+  const { library } = await checkLibraryAccess(userId, libraryId, 'admin');
 
-    const updates: any = { updatedAt: new Date() };
-    if (data.name) updates.name = data.name;
+  const updates: any = { updatedAt: new Date() };
+  if (data.name) updates.name = data.name;
 
-    // 结构化副本（git_configs）是 Git 操作的唯一数据源。以它里面的密文为准，
-    // 库级 JSON 只保留展示用的字段——否则两条写入路径会各加密一次，
-    // 密文在两种派生方式之间来回传递，最终谁也不能解密。
-    const existingGitConfig = data.git
-      ? await db.query.gitConfigs.findFirst({ where: eq(gitConfigs.libraryId, libraryId) })
-      : null;
+  // 结构化副本（git_configs）是 Git 操作的唯一数据源。以它里面的密文为准，
+  // 库级 JSON 只保留展示用的字段——否则两条写入路径会各加密一次，
+  // 密文在两种派生方式之间来回传递，最终谁也不能解密。
+  const existingGitConfig = data.git
+    ? await db.query.gitConfigs.findFirst({ where: eq(gitConfigs.libraryId, libraryId) })
+    : null;
 
-    if (data.git) {
-      const jsonGit: Record<string, unknown> = { ...data.git };
-      if (jsonGit.credentials === undefined) {
-        // 前端没改凭据：沿用 git_configs 里的密文
-        jsonGit.credentials = existingGitConfig?.credentials ?? undefined;
-      } else if (jsonGit.credentials === '') {
-        jsonGit.credentials = undefined;
-      } else if (
-        typeof jsonGit.credentials === 'string' &&
-        !looksLikeCiphertext(jsonGit.credentials)
-      ) {
-        jsonGit.credentials = encrypt(jsonGit.credentials);
-      }
-      updates.gitConfig = encryptGitConfig(jsonGit, {
-        ...(library.gitConfig ?? {}),
-        credentials: jsonGit.credentials,
+  if (data.git) {
+    const jsonGit: Record<string, unknown> = { ...data.git };
+    if (jsonGit.credentials === undefined) {
+      // 前端没改凭据：沿用 git_configs 里的密文
+      jsonGit.credentials = existingGitConfig?.credentials ?? undefined;
+    } else if (jsonGit.credentials === '') {
+      jsonGit.credentials = undefined;
+    } else if (
+      typeof jsonGit.credentials === 'string' &&
+      !looksLikeCiphertext(jsonGit.credentials)
+    ) {
+      jsonGit.credentials = encrypt(jsonGit.credentials);
+    }
+    updates.gitConfig = encryptGitConfig(jsonGit, {
+      ...(library.gitConfig ?? {}),
+      credentials: jsonGit.credentials,
+    });
+  }
+  if (data.aiIndex) updates.aiIndexConfig = data.aiIndex;
+  if (data.attachments || data.visibility || data.readOnly !== undefined) {
+    const config: LibraryConfig = (await readLibraryConfig(library.path)) ?? getDefaultConfig();
+    if (data.attachments) config.attachments = { ...config.attachments, ...data.attachments };
+    if (data.visibility) config.visibility = { ...config.visibility, ...data.visibility };
+    if (data.readOnly !== undefined) config.readOnly = data.readOnly;
+    await writeLibraryConfig(library.path, config);
+    updates.config = config;
+  }
+
+  await db.update(libraries).set(updates).where(eq(libraries.id, libraryId));
+
+  // Upsert gitConfigs 表（Git 操作读取的结构化副本）
+  if (data.git) {
+    const gitValues: Record<string, unknown> = {
+      remoteUrl: data.git.remoteUrl ?? existingGitConfig?.remoteUrl ?? '',
+      branch: data.git.branch ?? existingGitConfig?.branch ?? 'main',
+      authType: data.git.authType ?? existingGitConfig?.authType ?? 'none',
+      autoBackup: data.git.autoBackup ?? existingGitConfig?.autoBackup ?? true,
+      autoBackupSchedule:
+        data.git.autoBackupSchedule ?? existingGitConfig?.autoBackupSchedule ?? '0 * * * *',
+    };
+    if (data.git.credentials !== undefined) {
+      // The client may echo back an already-encrypted value (e.g. from an
+      // export or an older API response). Encrypt only real plaintext.
+      const value = data.git.credentials;
+      gitValues.credentials = value ? (looksLikeCiphertext(value) ? value : encrypt(value)) : null;
+    } else if (existingGitConfig) {
+      gitValues.credentials = existingGitConfig.credentials;
+    }
+    if (existingGitConfig) {
+      await db.update(gitConfigs).set(gitValues).where(eq(gitConfigs.libraryId, libraryId));
+    } else {
+      await db.insert(gitConfigs).values({
+        id: createId(),
+        libraryId,
+        ...gitValues,
       });
     }
-    if (data.aiIndex) updates.aiIndexConfig = data.aiIndex;
-    if (data.attachments || data.visibility || data.readOnly !== undefined) {
-      const config: LibraryConfig = (await readLibraryConfig(library.path)) ?? getDefaultConfig();
-      if (data.attachments) config.attachments = { ...config.attachments, ...data.attachments };
-      if (data.visibility) config.visibility = { ...config.visibility, ...data.visibility };
-      if (data.readOnly !== undefined) config.readOnly = data.readOnly;
-      await writeLibraryConfig(library.path, config);
-      updates.config = config;
-    }
-
-    await db.update(libraries).set(updates).where(eq(libraries.id, libraryId));
-
-    // Upsert gitConfigs 表（Git 操作读取的结构化副本）
-    if (data.git) {
-      const gitValues: Record<string, unknown> = {
-        remoteUrl: data.git.remoteUrl ?? existingGitConfig?.remoteUrl ?? '',
-        branch: data.git.branch ?? existingGitConfig?.branch ?? 'main',
-        authType: data.git.authType ?? existingGitConfig?.authType ?? 'none',
-        autoBackup: data.git.autoBackup ?? existingGitConfig?.autoBackup ?? true,
-        autoBackupSchedule:
-          data.git.autoBackupSchedule ?? existingGitConfig?.autoBackupSchedule ?? '0 * * * *',
-      };
-      if (data.git.credentials !== undefined) {
-        // The client may echo back an already-encrypted value (e.g. from an
-        // export or an older API response). Encrypt only real plaintext.
-        const value = data.git.credentials;
-        gitValues.credentials = value
-          ? looksLikeCiphertext(value)
-            ? value
-            : encrypt(value)
-          : null;
-      } else if (existingGitConfig) {
-        gitValues.credentials = existingGitConfig.credentials;
-      }
-      if (existingGitConfig) {
-        await db.update(gitConfigs).set(gitValues).where(eq(gitConfigs.libraryId, libraryId));
-      } else {
-        await db.insert(gitConfigs).values({
-          id: createId(),
-          libraryId,
-          ...gitValues,
-        });
-      }
-    }
-
-    auditLog({
-      userId,
-      action: 'library.update',
-      resourceType: 'library',
-      resourceId: libraryId,
-      // 审计日志不能落明文凭据
-      metadata: data.git
-        ? { ...data, git: { ...data.git, credentials: data.git.credentials ? '***' : undefined } }
-        : data,
-    });
-
-    return c.json({ success: true });
   }
-);
+
+  auditLog({
+    userId,
+    action: 'library.update',
+    resourceType: 'library',
+    resourceId: libraryId,
+    // 审计日志不能落明文凭据
+    metadata: data.git
+      ? { ...data, git: { ...data.git, credentials: data.git.credentials ? '***' : undefined } }
+      : data,
+  });
+
+  return c.json({ success: true });
+});
 
 libraryRoutes.delete('/:id', async (c) => {
   const userId = c.get('userId');
@@ -565,53 +468,43 @@ libraryRoutes.get('/:id/stats', async (c) => {
   });
 });
 
-libraryRoutes.post(
-  '/:id/share',
-  zValidator(
-    'json',
-    z.object({
-      userId: z.string().min(1),
-      permission: z.enum(['read', 'write', 'admin']).default('write'),
+libraryRoutes.post('/:id/share', zValidator('json', shareLibrarySchema), async (c) => {
+  const userId = c.get('userId');
+  const libraryId = c.req.param('id');
+  const { userId: targetUserId, permission } = c.req.valid('json');
+  const db = getDb();
+
+  const { library } = await checkLibraryAccess(userId, libraryId, 'admin');
+
+  const targetUser = await db.query.users.findFirst({ where: eq(users.id, targetUserId) });
+  if (!targetUser) throw new NotFoundError('User', targetUserId);
+
+  // API permission vocabulary differs from the stored role vocabulary.
+  // 'read' must not grant write access — that is what 'member' is for.
+  const role = permission === 'admin' ? 'admin' : permission === 'write' ? 'member' : 'viewer';
+  await db
+    .insert(libraryMembers)
+    .values({
+      id: createId(),
+      libraryId,
+      userId: targetUserId,
+      role,
     })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const libraryId = c.req.param('id');
-    const { userId: targetUserId, permission } = c.req.valid('json');
-    const db = getDb();
-
-    const { library } = await checkLibraryAccess(userId, libraryId, 'admin');
-
-    const targetUser = await db.query.users.findFirst({ where: eq(users.id, targetUserId) });
-    if (!targetUser) throw new NotFoundError('User', targetUserId);
-
-    // API permission vocabulary differs from the stored role vocabulary.
-    // 'read' must not grant write access — that is what 'member' is for.
-    const role = permission === 'admin' ? 'admin' : permission === 'write' ? 'member' : 'viewer';
-    await db
-      .insert(libraryMembers)
-      .values({
-        id: createId(),
-        libraryId,
-        userId: targetUserId,
-        role,
-      })
-      .onConflictDoUpdate({
-        target: [libraryMembers.libraryId, libraryMembers.userId],
-        set: { role },
-      });
-
-    auditLog({
-      userId,
-      action: 'library.share',
-      resourceType: 'library',
-      resourceId: libraryId,
-      metadata: { targetUserId, permission },
+    .onConflictDoUpdate({
+      target: [libraryMembers.libraryId, libraryMembers.userId],
+      set: { role },
     });
 
-    return c.json({ success: true });
-  }
-);
+  auditLog({
+    userId,
+    action: 'library.share',
+    resourceType: 'library',
+    resourceId: libraryId,
+    metadata: { targetUserId, permission },
+  });
+
+  return c.json({ success: true });
+});
 
 libraryRoutes.delete('/:id/share/:userId', async (c) => {
   const userId = c.get('userId');
@@ -638,12 +531,7 @@ libraryRoutes.delete('/:id/share/:userId', async (c) => {
 
 libraryRoutes.post(
   '/:id/transfer-ownership',
-  zValidator(
-    'json',
-    z.object({
-      newOwnerId: z.string().min(1),
-    })
-  ),
+  zValidator('json', transferOwnershipSchema),
   async (c) => {
     const userId = c.get('userId');
     const libraryId = c.req.param('id');
