@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDb } from '../../../db/index.js';
@@ -126,7 +126,7 @@ agentRoutes.get(
     }
 
     if (cursor) {
-      conditions.push(gt(tasks.createdAt, new Date(cursor)));
+      conditions.push(lt(tasks.createdAt, new Date(cursor)));
     }
 
     const query = db

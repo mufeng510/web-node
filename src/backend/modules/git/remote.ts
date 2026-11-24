@@ -1,3 +1,5 @@
+import { ValidationError } from '../../utils/errors.js';
+
 /**
  * HTTPS remote 的凭据处理工具。
  *
@@ -89,6 +91,15 @@ export function safeGitEnv(
     if (value === undefined) continue;
     const lower = key.toLowerCase().trim();
     if (BLOCKED_ENV_KEYS.has(lower)) continue;
+    // Never leak app secrets into the git subprocess (or its hooks/logs).
+    if (
+      lower === 'master_encryption_key' ||
+      lower === 'session_secret' ||
+      lower === 'database_url' ||
+      /(_secret|_key|_token|_password)$/.test(lower)
+    ) {
+      continue;
+    }
     // git_config_count / git_config_key_* / git_config_value_* / git_config_global / git_config_system
     if (lower.startsWith('git_config')) continue;
     env[key] = value;
@@ -205,7 +216,29 @@ export function classifyRemote(remoteUrl: string): 'https' | 'ssh' | 'other' {
   return 'other';
 }
 
+/**
+ * SSH 凭据应当是私钥文件路径。字符集刻意收得很窄：这个值会被送进
+ * `GIT_SSH_COMMAND`，git 会通过 shell 解析它，所以任何空格、引号、分号、
+ * `$()`、反引号都必须拒绝，否则库管理员可以借此执行任意命令。
+ */
+const PRIVATE_KEY_PATH = /^(?:\/|~\/)[\w./-]+$/;
+
+function validPrivateKeyPath(credentials: string): boolean {
+  const path = credentials.trim();
+  return PRIVATE_KEY_PATH.test(path) && !path.split('/').includes('..');
+}
+
 /** SSH 凭据应当是私钥文件路径；不是路径就说明填错了 */
 export function isPrivateKeyPath(credentials: string): boolean {
-  return credentials.startsWith('/') || credentials.startsWith('~/');
+  return validPrivateKeyPath(credentials);
+}
+
+/** Build a shell-safe GIT_SSH_COMMAND. Never interpolate raw credentials. */
+export function buildSshCommand(credentials: string): string {
+  const path = credentials.trim();
+  if (!validPrivateKeyPath(path)) {
+    throw new ValidationError('Invalid SSH private key path');
+  }
+  // The whitelist already excludes quotes and spaces; quoting is defence in depth.
+  return `ssh -i '${path}' -o StrictHostKeyChecking=accept-new`;
 }

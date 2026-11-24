@@ -22,12 +22,16 @@ const labelStyles = {
 
 export const StatusDot = forwardRef<HTMLSpanElement, StatusDotProps>(
   ({ className, tone = 'muted', label, ...props }, ref) => (
-    <span ref={ref} className={cn('inline-flex items-center gap-1.5', className)} {...props}>
+    <span
+      ref={ref}
+      className={cn('inline-flex flex-shrink-0 items-center gap-1.5', className)}
+      {...props}
+    >
       <span
         aria-hidden="true"
         className={cn('w-2 h-2 rounded-full flex-shrink-0', dotStyles[tone])}
       />
-      {label && <span className={cn('text-xs', labelStyles[tone])}>{label}</span>}
+      {label && <span className={cn('text-xs whitespace-nowrap', labelStyles[tone])}>{label}</span>}
     </span>
   )
 );

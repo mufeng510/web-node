@@ -1,4 +1,4 @@
-import { and, eq, gt } from 'drizzle-orm';
+import { and, eq, gt, ne } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { getEnv } from '../config/env.js';
 import { getDb } from '../db/index.js';
@@ -77,12 +77,21 @@ export async function revokeAllSessions(userId: string, exceptToken?: string) {
 
   if (exceptToken) {
     const exceptHash = hashSecret(exceptToken);
+    // Keep the current session, revoke every *other* one for this user.
     await db
       .delete(sessions)
-      .where(and(eq(sessions.userId, userId), eq(sessions.tokenHash, exceptHash)));
+      .where(and(eq(sessions.userId, userId), ne(sessions.tokenHash, exceptHash)));
   } else {
     await db.delete(sessions).where(eq(sessions.userId, userId));
   }
+}
+
+/** Delete a session by its primary key. The route already has a DB-stored hash,
+ *  so calling revokeSession(token) here would hash it a second time and match
+ *  nothing. */
+export async function revokeSessionById(sessionId: string) {
+  const db = getDb();
+  await db.delete(sessions).where(eq(sessions.id, sessionId));
 }
 
 export async function getUserSessions(userId: string) {

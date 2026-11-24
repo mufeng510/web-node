@@ -16,8 +16,13 @@ async function main() {
   console.log('📦 Running database migrations...');
   await $`bun run db:migrate`.cwd(ROOT);
 
-  console.log('🚀 Starting dev server...');
-  await $`bun run dev`.cwd(ROOT);
+  console.log('🚀 Starting backend and Vite dev server...');
+  // The Vite root is src/frontend (that is where index.html lives), and the
+  // proxy in vite.config.ts forwards /api and /events to the backend on 8080.
+  await Promise.all([
+    $`bun run src/backend/index.ts`.cwd(ROOT),
+    $`bunx vite src/frontend --host 0.0.0.0`.cwd(ROOT),
+  ]);
 }
 
 main().catch((err) => {

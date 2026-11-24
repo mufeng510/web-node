@@ -5,7 +5,10 @@ on:
     paths:
       - 'README.md'
       - 'README.zh-CN.md'
+      - 'docs/**'
       - 'website/**'
+      - 'scripts/check-docs-consistency.ts'
+      - 'scripts/check-website-consistency.ts'
       - 'src/**'
       - '.github/workflows/docs.yml'
 

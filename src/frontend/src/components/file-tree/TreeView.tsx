@@ -1,8 +1,13 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, FolderX } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslation';
+import { notifyFileDeleted } from '../../lib/fileEvents';
+import { encodePath } from '../../lib/path';
 import { cn } from '../../lib/utils';
+import { api } from '../../services/api';
 import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Spinner } from '../ui/Spinner';
 import { TreeNodeItem } from './TreeNodeItem';
@@ -17,6 +22,10 @@ export interface TreeViewProps {
   isLoading: boolean;
   error: Error | null;
   onRetry?: () => void;
+  /** Needed to call the file-delete API when a delete is confirmed. */
+  libraryId?: string;
+  /** Called after a successful delete so the owner can leave a deleted note. */
+  onDeleted?: (node: TreeNode) => void;
 }
 
 function ancestorPaths(relativePath: string): string[] {
@@ -52,9 +61,15 @@ export function TreeView({
   isLoading,
   error,
   onRetry,
+  libraryId,
+  onDeleted,
 }: TreeViewProps) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<TreeNode | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const visibleNodes = useMemo(() => flattenVisible(nodes, expanded), [nodes, expanded]);
@@ -78,6 +93,35 @@ export function TreeView({
         ?.focus();
     });
   }, []);
+
+  const closeDelete = useCallback(() => {
+    setPendingDelete(null);
+    setDeleteError(null);
+  }, []);
+
+  const confirmDelete = useCallback(async () => {
+    if (!pendingDelete || !libraryId) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.delete(`/files/${libraryId}/${encodePath(pendingDelete.relativePath)}`);
+      await queryClient.invalidateQueries({ queryKey: ['file-tree', libraryId] });
+      const deleted = pendingDelete;
+      // Tell the editor before navigating: otherwise its cleanup would flush
+      // unsaved content to the old path and recreate the file via POST fallback.
+      notifyFileDeleted(libraryId, deleted.relativePath);
+      closeDelete();
+      onDeleted?.(deleted);
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error && error.message
+          ? error.message
+          : t('components.fileTree.errorDeleteFailed')
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }, [pendingDelete, libraryId, queryClient, closeDelete, onDeleted, t]);
 
   // Opening a file from elsewhere (deep link, search result, history) must reveal
   // it: expand every ancestor, then bring it into view.
@@ -149,6 +193,13 @@ export function TreeView({
         if (node.isDir) toggle(node);
         else onOpenFile(node);
         break;
+      case 'Delete':
+        if (!node.isDir && libraryId) {
+          event.preventDefault();
+          setDeleteError(null);
+          setPendingDelete(node);
+        }
+        break;
       default:
         break;
     }
@@ -168,6 +219,10 @@ export function TreeView({
             tabbable={activePath === node.relativePath}
             onToggle={toggle}
             onOpen={onOpenFile}
+            onDelete={(node) => {
+              setDeleteError(null);
+              setPendingDelete(node);
+            }}
             onFocus={setFocusedPath}
           />
           {node.isDir && expanded.has(node.relativePath) && node.children && (
@@ -216,15 +271,55 @@ export function TreeView({
   }
 
   return (
-    <div
-      ref={containerRef}
-      role="tree"
-      aria-label={t('components.layout.labelFiles')}
-      tabIndex={-1}
-      onKeyDown={handleKeyDown}
-      className={cn('min-h-0 flex-1 overflow-y-auto p-2 outline-none', '[scrollbar-gutter:stable]')}
-    >
-      {renderNodes(nodes, 0)}
-    </div>
+    <>
+      <div
+        ref={containerRef}
+        role="tree"
+        aria-label={t('components.layout.labelFiles')}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className={cn(
+          'min-h-0 flex-1 overflow-y-auto p-2 outline-none',
+          '[scrollbar-gutter:stable]'
+        )}
+      >
+        {renderNodes(nodes, 0)}
+      </div>
+      <Dialog
+        open={pendingDelete !== null}
+        // Don't let Escape or the overlay dismiss an in-flight deletion: the
+        // request keeps running and would navigate with no visible feedback.
+        onOpenChange={(open) => {
+          if (!open && !deleting) closeDelete();
+        }}
+      >
+        <Dialog.Content size="sm" data-confirm-dialog="true">
+          <Dialog.Header>
+            <Dialog.Title>{t('components.fileTree.deleteFile')}</Dialog.Title>
+            <Dialog.Description>
+              {t('components.fileTree.confirmDelete', { name: pendingDelete?.name ?? '' })}
+            </Dialog.Description>
+          </Dialog.Header>
+          {deleteError && (
+            <p role="alert" className="px-6 py-2 text-sm text-destructive">
+              {deleteError}
+            </p>
+          )}
+          <Dialog.Footer>
+            <Button variant="secondary" size="sm" onClick={closeDelete} disabled={deleting}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => void confirmDelete()}
+              loading={deleting}
+            >
+              {deleting ? t('components.fileTree.deleting') : t('common.delete')}
+            </Button>
+          </Dialog.Footer>
+        </Dialog.Content>
+      </Dialog>
+    </>
   );
 }

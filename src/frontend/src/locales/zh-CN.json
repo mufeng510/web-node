@@ -633,7 +633,12 @@
       "expandFolder": "展开文件夹",
       "couldNotLoadFiles": "无法加载文件",
       "noFilesYet": "暂无文件",
-      "createNote": "创建笔记以查看文件。"
+      "createNote": "创建笔记以查看文件。",
+      "ariaDelete": "删除 {{name}}",
+      "deleteFile": "删除文件",
+      "confirmDelete": "确定要删除“{{name}}”吗？文件会被移入回收站。",
+      "deleting": "删除中…",
+      "errorDeleteFailed": "删除失败"
     },
     "commandPalette": {
       "label": "命令面板",

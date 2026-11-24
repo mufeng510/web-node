@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDb } from '../../db/index.js';
@@ -109,6 +109,18 @@ usersRouter.patch(
     if (data.email) {
       const existing = await db.query.users.findFirst({ where: eq(users.email, data.email) });
       if (existing && existing.id !== id) throw new ValidationError('Email already in use');
+    }
+
+    // Deleting the last admin is blocked below, but demoting or disabling that
+    // same admin had no guard and could lock everyone out.
+    if (user.role === 'admin' && (data.role === 'user' || data.isActive === false)) {
+      const activeAdmins = await db.$count(
+        users,
+        and(eq(users.role, 'admin'), eq(users.isActive, true))
+      );
+      if (activeAdmins <= 1) {
+        throw new ValidationError('Cannot demote or disable the last active admin');
+      }
     }
 
     await db

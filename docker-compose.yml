@@ -1,3 +1,7 @@
+# LOCAL DEVELOPMENT ONLY — this file builds from source (`build: context: .`)
+# and requires the Dockerfile and the full source tree in the same directory.
+# Do NOT hand this file to end users or run it in an empty deployment folder.
+# For deploying a released image, use docker-compose.release.yml instead.
 version: '3.8'
 
 services:

@@ -6,7 +6,12 @@ import { libraries } from '../../db/schema/libraries.js';
 import { auditLog } from '../../middleware/audit.js';
 import { decrypt } from '../../utils/crypto.js';
 import { getLibraryRoot } from '../../utils/path.js';
-import { buildAuthenticatedRemote, safeGitEnv, sanitizeGitError } from './remote.js';
+import {
+  buildAuthenticatedRemote,
+  buildSshCommand,
+  safeGitEnv,
+  sanitizeGitError,
+} from './remote.js';
 
 /** 自动备份定时器句柄 */
 let backupInterval: ReturnType<typeof setInterval> | null = null;
@@ -89,12 +94,10 @@ async function runAutoBackup(libraryId: string, libraryPath: string, gitConfig: 
     // SSH 模式：私钥路径通过环境变量传给 git 子进程，不写进仓库的 .git/config
     const extra: Record<string, string> = {};
     if (gitConfig.authType === 'ssh' && gitConfig.credentials) {
-      try {
-        const decrypted = decrypt(gitConfig.credentials);
-        extra.GIT_SSH_COMMAND = `ssh -i ${decrypted} -o StrictHostKeyChecking=accept-new`;
-      } catch {
-        // 忽略，push 阶段会报错
-      }
+      const decrypted = decrypt(gitConfig.credentials);
+      // buildSshCommand validates and shell-quotes the path; a malicious
+      // credential must fail here rather than reach the git subprocess.
+      extra.GIT_SSH_COMMAND = buildSshCommand(decrypted);
     }
     // 剔除 simple-git 会拦截的环境变量（如 PAGER），并固定 GIT_TERMINAL_PROMPT=0
     const git = rawGit.env(safeGitEnv(extra));

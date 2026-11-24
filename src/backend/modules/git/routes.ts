@@ -16,6 +16,7 @@ import { checkLibraryAccess } from '../libraries/access.js';
 import {
   type RepoConfigWarning,
   buildAuthenticatedRemote,
+  buildSshCommand,
   inspectRepositoryConfig,
   isPrivateKeyPath,
   safeGitEnv,
@@ -168,7 +169,7 @@ async function getGit(
   // SSH 模式下通过环境变量指定私钥，不写进仓库的 .git/config —— 那是用户的
   // 仓库，Web Note 不该往里面塞自己的配置
   if (authType === 'ssh' && credentials) {
-    extra.GIT_SSH_COMMAND = `ssh -i ${credentials} -o StrictHostKeyChecking=accept-new`;
+    extra.GIT_SSH_COMMAND = buildSshCommand(credentials);
   }
 
   // 剔除 simple-git 会拦截的环境变量（如 PAGER），并固定 GIT_TERMINAL_PROMPT=0

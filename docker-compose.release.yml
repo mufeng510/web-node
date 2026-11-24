@@ -1,0 +1,44 @@
+# Image-based deployment of a released Web Note version.
+#
+# This is the compose file intended for end users (see the Quick Start in
+# README.md / README.zh-CN.md / website/docs/getting-started.md). It pulls a
+# published image instead of building from source, so it works in an empty
+# deployment directory.
+#
+# The image is the one published by .github/workflows/release.yml:
+#   ghcr.io/${{ github.repository_owner }}/web-note:<version>
+# For this repository (mufeng510/web-node) that is ghcr.io/mufeng510/web-note.
+# Set WEB_NOTE_VERSION in .env to a release tag such as v0.11.2 (see
+# https://github.com/mufeng510/web-node/releases); when unset, `latest` is used.
+version: '3.8'
+
+services:
+  webnote:
+    image: ghcr.io/mufeng510/web-note:${WEB_NOTE_VERSION:-latest}
+    container_name: webnote
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+      - ./app-data:/app-data
+    environment:
+      - NODE_ENV=production
+      - PORT=8080
+      - DATA_ROOT=/data
+      - APP_DATA_ROOT=/app-data
+      - MASTER_ENCRYPTION_KEY=${MASTER_ENCRYPTION_KEY}
+      - DATABASE_URL=file:/app-data/webnote.db
+      - TZ=${TZ:-UTC}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - webnote-network
+
+networks:
+  webnote-network:
+    driver: bridge

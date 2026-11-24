@@ -2,7 +2,9 @@ version: '3.8'
 
 services:
   webnote:
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/web-note:${VERSION:-latest}
+    # Must match the image pushed by .github/workflows/release.yml:
+    # ghcr.io/${{ github.repository_owner }}/web-note (mufeng510/web-node here).
+    image: ghcr.io/mufeng510/web-note:${VERSION:-latest}
     container_name: webnote
     ports:
       - "8080:8080"
@@ -27,7 +29,7 @@ services:
     labels:
       - "fnos.name=Web Note"
       - "fnos.description=Browser-first, Self-hosted, Markdown-first, Obsidian-compatible, AI-native personal knowledge base"
-      - "fnos.icon=https://raw.githubusercontent.com/${GITHUB_REPOSITORY_OWNER}/web-note/main/public/icon.png"
+      - "fnos.icon=https://raw.githubusercontent.com/mufeng510/web-node/main/public/icon.png"
       - "fnos.category=productivity"
       - "fnos.version=${VERSION:-latest}"
       - "fnos.port=8080"

@@ -9,6 +9,11 @@ const __dirname = resolve(__filename, '..');
 const ROOT = resolve(__dirname, '..');
 const DIST = resolve(ROOT, 'dist');
 
+// Keep in sync with .github/workflows/release.yml, which pushes
+// ghcr.io/${{ github.repository_owner }}/web-note (mufeng510 here). The release
+// workflow also publishes the `latest` tag on every successful release.
+const IMAGE = 'ghcr.io/mufeng510/web-note:latest';
+
 async function main() {
   console.log('📦 Creating FNOS package...');
 
@@ -35,7 +40,7 @@ async function main() {
     categories: ['productivity', 'notes', 'ai'],
     keywords: ['markdown', 'notes', 'obsidian', 'ai', 'knowledge-base', 'self-hosted'],
     docker: {
-      image: 'ghcr.io/web-note/web-note:latest',
+      image: IMAGE,
       ports: [{ containerPort: 8080, hostPort: 8080, protocol: 'tcp' }],
       volumes: [
         {
@@ -91,7 +96,7 @@ async function main() {
 
 services:
   webnote:
-    image: ghcr.io/web-note/web-note:latest
+    image: ${IMAGE}
     container_name: webnote
     ports:
       - "8080:8080"

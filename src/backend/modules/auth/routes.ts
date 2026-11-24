@@ -14,6 +14,7 @@ import {
   getUserSessions,
   revokeAllSessions,
   revokeSession,
+  revokeSessionById,
 } from '../../middleware/auth.js';
 import { authMiddleware } from '../../middleware/auth.middleware.js';
 import type { Env } from '../../middleware/env.js';
@@ -47,12 +48,17 @@ const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1),
     newPassword: z.string().min(8).max(128),
-    confirmPassword: z.string(),
+    // The UI confirms the new password locally; keep the server check when the
+    // field is sent, but don't reject API clients that omit it.
+    confirmPassword: z.string().optional(),
   })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });
+  .refine(
+    (data) => data.confirmPassword === undefined || data.newPassword === data.confirmPassword,
+    {
+      message: 'Passwords do not match',
+      path: ['confirmPassword'],
+    }
+  );
 
 auth.get('/setup-status', async (c) => {
   const db = getDb();
@@ -280,7 +286,8 @@ auth.delete('/sessions/:id', authMiddleware(), async (c) => {
     throw new NotFoundError('Session', sessionId);
   }
 
-  await revokeSession(session.tokenHash);
+  // session.tokenHash is already hashed; revokeSession() would hash it again.
+  await revokeSessionById(sessionId);
 
   auditLog({
     userId,

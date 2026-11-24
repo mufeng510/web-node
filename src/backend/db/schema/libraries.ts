@@ -41,7 +41,7 @@ export const libraryMembers = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    role: text('role', { enum: ['owner', 'admin', 'member'] })
+    role: text('role', { enum: ['owner', 'admin', 'member', 'viewer'] })
       .notNull()
       .default('member'),
     createdAt: integer('created_at', { mode: 'timestamp' })

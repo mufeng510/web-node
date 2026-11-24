@@ -1,4 +1,4 @@
-import { ChevronRight, FileText, Folder } from 'lucide-react';
+import { ChevronRight, FileText, Folder, Trash2 } from 'lucide-react';
 import { useTranslation } from '../../hooks/useTranslation';
 import { cn } from '../../lib/utils';
 import type { TreeNode } from './useFileTree';
@@ -13,6 +13,7 @@ export interface TreeNodeItemProps {
   hasChildren: boolean;
   onToggle: (node: TreeNode) => void;
   onOpen: (node: TreeNode) => void;
+  onDelete: (node: TreeNode) => void;
   onFocus: (relativePath: string) => void;
 }
 
@@ -25,6 +26,7 @@ export function TreeNodeItem({
   hasChildren,
   onToggle,
   onOpen,
+  onDelete,
   onFocus,
 }: TreeNodeItemProps) {
   const { t } = useTranslation();
@@ -88,6 +90,23 @@ export function TreeNodeItem({
         />
       )}
       <span className="truncate text-sm flex-1 min-w-0">{node.name}</span>
+      {!isFolder && (
+        <button
+          type="button"
+          // The tree keeps a single tab stop (WAI-ARIA pattern); keyboard users
+          // delete via the Delete key handled on the tree container.
+          tabIndex={-1}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete(node);
+          }}
+          aria-label={t('components.fileTree.ariaDelete', { name: node.name })}
+          title={t('components.fileTree.ariaDelete', { name: node.name })}
+          className="-my-3.5 -mr-2 flex h-11 w-11 flex-shrink-0 items-center justify-center rounded text-fg-muted hover:text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

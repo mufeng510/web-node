@@ -2,11 +2,12 @@ import { PanelLeftOpen, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from '../../hooks/useTranslation';
+import { isDeletedCurrentNote } from '../../lib/fileEvents';
 import { cn } from '../../lib/utils';
 import { routes } from '../../routes';
 import { TreeView } from '../file-tree/TreeView';
 import { readExpanded, writeExpanded } from '../file-tree/expandedState';
-import { useFileTree } from '../file-tree/useFileTree';
+import { type TreeNode, useFileTree } from '../file-tree/useFileTree';
 import { LibrarySwitcher } from '../library/LibrarySwitcher';
 import { WORKSPACE_NAV } from './navConfig';
 
@@ -77,6 +78,16 @@ export function LeftSidebar({
     [libraryId, navigate]
   );
 
+  // Don't leave the editor showing a note that no longer exists on disk.
+  const handleDeleted = useCallback(
+    (node: TreeNode) => {
+      if (libraryId && isDeletedCurrentNote(notePath, node.relativePath)) {
+        navigate(routes.editor(libraryId));
+      }
+    },
+    [libraryId, notePath, navigate]
+  );
+
   return (
     <aside
       className={cn(
@@ -142,6 +153,8 @@ export function LeftSidebar({
             isLoading={isLoading}
             error={error}
             onRetry={() => void refetch()}
+            libraryId={libraryId}
+            onDeleted={handleDeleted}
           />
         </>
       )}

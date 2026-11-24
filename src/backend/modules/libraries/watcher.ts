@@ -19,6 +19,7 @@ const watchers = new Map<string, FSWatcher>();
 const libraryRoots = new Map<string, string>();
 const eventQueue: FileEvent[] = [];
 let flushInterval: ReturnType<typeof setInterval> | null = null;
+let flushing = false;
 const emitter = new EventEmitter();
 
 export function startLibraryWatcher(libraryId: string, libraryPath: string) {
@@ -56,6 +57,15 @@ export function startLibraryWatcher(libraryId: string, libraryPath: string) {
   console.log(`[Watcher] Started for library ${libraryId}`);
 }
 
+/** Restore watchers for every existing library after a restart. */
+export async function startAllWatchers() {
+  const db = getDb();
+  const all = await db.select({ id: libraries.id, path: libraries.path }).from(libraries).all();
+  for (const library of all) {
+    startLibraryWatcher(library.id, library.path);
+  }
+}
+
 export function stopLibraryWatcher(libraryId: string) {
   const watcher = watchers.get(libraryId);
   if (watcher) {
@@ -84,10 +94,15 @@ function queueEvent(type: FileEvent['type'], path: string, libraryId: string) {
   if (relativePath.startsWith('.webnote/') || relativePath.startsWith('.git/')) return;
 
   eventQueue.push({ type, path: relativePath, libraryId });
+  const maxEvents = getEnv().FILE_WATCHER_MAX_EVENTS;
+  if (eventQueue.length > maxEvents) {
+    eventQueue.splice(0, eventQueue.length - maxEvents);
+  }
 }
 
 async function flushEvents() {
-  if (eventQueue.length === 0) return;
+  if (flushing || eventQueue.length === 0) return;
+  flushing = true;
 
   const events = eventQueue.splice(0, eventQueue.length);
   const byLibrary = new Map<string, FileEvent[]>();
@@ -99,13 +114,17 @@ async function flushEvents() {
     byLibrary.get(event.libraryId)?.push(event);
   }
 
-  for (const [libraryId, libEvents] of byLibrary) {
-    try {
-      await processLibraryEvents(libraryId, libEvents);
-      emitter.emit('library:events', libraryId, libEvents);
-    } catch (error) {
-      console.error(`[Watcher] Failed to process events for ${libraryId}:`, error);
+  try {
+    for (const [libraryId, libEvents] of byLibrary) {
+      try {
+        await processLibraryEvents(libraryId, libEvents);
+        emitter.emit('library:events', libraryId, libEvents);
+      } catch (error) {
+        console.error(`[Watcher] Failed to process events for ${libraryId}:`, error);
+      }
     }
+  } finally {
+    flushing = false;
   }
 }
 
@@ -142,7 +161,7 @@ async function handleFileChange(libraryId: string, relativePath: string) {
   try {
     const stats = await stat(fullPath);
     const existing = await db.query.files.findFirst({
-      where: eq(files.libraryId, libraryId),
+      where: and(eq(files.libraryId, libraryId), eq(files.path, relativePath)),
     });
 
     const fileId = createId();

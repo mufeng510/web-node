@@ -2,6 +2,7 @@ import { ChevronRight, FolderGit2, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from '../../hooks/useTranslation';
+import { isDeletedCurrentNote } from '../../lib/fileEvents';
 import { cn } from '../../lib/utils';
 import { routes } from '../../routes';
 import { TreeView } from '../file-tree/TreeView';
@@ -28,7 +29,7 @@ export function MobileDrawer({
 }: MobileDrawerProps) {
   const { t } = useTranslation();
   const panelRef = useRef<HTMLDialogElement>(null);
-  const { libraryId } = useParams<{ libraryId?: string }>();
+  const { libraryId, '*': notePath } = useParams<{ libraryId?: string; '*': string }>();
   const navigate = useNavigate();
 
   const activeLibraryId = libraryId ?? currentLibrary?.id;
@@ -55,6 +56,14 @@ export function MobileDrawer({
     onClose();
   };
 
+  const handleDeleted = (node: TreeNode) => {
+    if (!activeLibraryId || !notePath) return;
+    if (isDeletedCurrentNote(notePath, node.relativePath)) {
+      navigate(`/editor/${activeLibraryId}`);
+      onClose();
+    }
+  };
+
   // 移动端抽屉只保留「别处找不到」的入口：通知在顶栏铃铛、仪表盘/搜索/任务
   // 在底部栏、设置在右上角账号菜单，这里重复列一遍只会让文件区被挤扁。
   const aiItem = WORKSPACE_NAV.find((item) => item.to === routes.ai);
@@ -78,6 +87,9 @@ export function MobileDrawer({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // A nested confirmation dialog owns Escape. Both handlers listen on
+        // document, so stopPropagation cannot help — check the DOM instead.
+        if (document.querySelector('dialog[data-confirm-dialog][open]')) return;
         onClose();
         return;
       }
@@ -192,6 +204,8 @@ export function MobileDrawer({
                   onExpandedChange={handleExpandedChange}
                   isLoading={false}
                   error={null}
+                  libraryId={activeLibraryId}
+                  onDeleted={handleDeleted}
                 />
               </div>
             )}

@@ -2,12 +2,13 @@ import { and, eq } from 'drizzle-orm';
 import { getDb } from '../../db/index.js';
 import { libraries } from '../../db/schema/libraries.js';
 import { libraryMembers } from '../../db/schema/libraries.js';
+import { users } from '../../db/schema/users.js';
 import { AuthorizationError, NotFoundError } from '../../utils/errors.js';
 
 export async function checkLibraryAccess(
   userId: string,
   libraryId: string,
-  requiredRole?: 'owner' | 'admin' | 'member'
+  requiredRole?: 'owner' | 'admin' | 'member' | 'viewer'
 ) {
   const db = getDb();
 
@@ -23,6 +24,13 @@ export async function checkLibraryAccess(
     return { library, role: 'owner' };
   }
 
+  // Global admins see every library in getAccessibleLibraries; honour the same
+  // rule here so a listed library is always openable.
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  if (user?.role === 'admin') {
+    return { library, role: 'admin' };
+  }
+
   const member = await db.query.libraryMembers.findFirst({
     where: and(eq(libraryMembers.libraryId, libraryId), eq(libraryMembers.userId, userId)),
   });
@@ -32,7 +40,7 @@ export async function checkLibraryAccess(
   }
 
   if (requiredRole) {
-    const roleHierarchy = { owner: 3, admin: 2, member: 1 };
+    const roleHierarchy = { owner: 3, admin: 2, member: 1, viewer: 0 };
     if (roleHierarchy[member.role] < roleHierarchy[requiredRole]) {
       throw new AuthorizationError(`Requires ${requiredRole} role`);
     }

@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { desc, eq, gt } from 'drizzle-orm';
+import { desc, eq, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDb } from '../../db/index.js';
@@ -31,7 +31,7 @@ webhookRoutes.get(
     const results = await db
       .select()
       .from(webhooks)
-      .where(cursor ? gt(webhooks.createdAt, new Date(cursor)) : undefined)
+      .where(cursor ? lt(webhooks.createdAt, new Date(cursor)) : undefined)
       .orderBy(desc(webhooks.createdAt))
       .limit(limit + 1)
       .execute();

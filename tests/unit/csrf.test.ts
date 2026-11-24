@@ -165,12 +165,13 @@ describe('csrfMiddleware', () => {
     expect(res.status).toBe(200);
   });
 
-  it('MCP 前缀即使带会话 cookie 也放行', async () => {
+  it('MCP 前缀下的会话请求仍需 CSRF（令牌管理不是协议端点）', async () => {
     const res = await app.request('/api/v1/mcp/tools', {
       method: 'POST',
       headers: { cookie: `${SESSION_COOKIE}=tok` },
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe('CSRF_TOKEN_REFRESHED');
   });
 });
 

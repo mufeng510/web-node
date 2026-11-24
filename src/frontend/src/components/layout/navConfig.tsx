@@ -108,8 +108,20 @@ export const SETTINGS_MENU_GROUPS: SettingsMenuGroup[] = [
         end: true,
       },
       { to: settingsUrl('mcp'), label: 'common.mcp', icon: KeyRound, tab: 'mcp', end: true },
-      { to: routes.users, label: 'common.users', icon: Users, end: true, adminOnly: true },
-      { to: routes.audit, label: 'common.audit', icon: ScrollText, end: true, adminOnly: true },
+      {
+        to: settingsUrl('users'),
+        label: 'common.users',
+        icon: Users,
+        end: true,
+        adminOnly: true,
+      },
+      {
+        to: settingsUrl('audit'),
+        label: 'common.audit',
+        icon: ScrollText,
+        end: true,
+        adminOnly: true,
+      },
     ],
   },
 ];

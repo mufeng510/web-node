@@ -381,7 +381,14 @@ libraryRoutes.patch(
           data.git.autoBackupSchedule ?? existingGitConfig?.autoBackupSchedule ?? '0 * * * *',
       };
       if (data.git.credentials !== undefined) {
-        gitValues.credentials = data.git.credentials ? encrypt(data.git.credentials) : null;
+        // The client may echo back an already-encrypted value (e.g. from an
+        // export or an older API response). Encrypt only real plaintext.
+        const value = data.git.credentials;
+        gitValues.credentials = value
+          ? looksLikeCiphertext(value)
+            ? value
+            : encrypt(value)
+          : null;
       } else if (existingGitConfig) {
         gitValues.credentials = existingGitConfig.credentials;
       }
@@ -578,17 +585,20 @@ libraryRoutes.post(
     const targetUser = await db.query.users.findFirst({ where: eq(users.id, targetUserId) });
     if (!targetUser) throw new NotFoundError('User', targetUserId);
 
+    // API permission vocabulary differs from the stored role vocabulary.
+    // 'read' must not grant write access — that is what 'member' is for.
+    const role = permission === 'admin' ? 'admin' : permission === 'write' ? 'member' : 'viewer';
     await db
       .insert(libraryMembers)
       .values({
         id: createId(),
         libraryId,
         userId: targetUserId,
-        role: permission === 'admin' ? 'admin' : 'member',
+        role,
       })
       .onConflictDoUpdate({
         target: [libraryMembers.libraryId, libraryMembers.userId],
-        set: { role: permission === 'admin' ? 'admin' : 'member' },
+        set: { role },
       });
 
     auditLog({

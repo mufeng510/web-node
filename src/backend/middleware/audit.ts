@@ -15,7 +15,10 @@ export interface AuditContext {
 }
 
 const auditQueue: AuditContext[] = [];
+/** Bound the in-memory queue so a DB outage cannot grow it without limit. */
+const AUDIT_QUEUE_LIMIT = 500;
 let flushInterval: ReturnType<typeof setInterval> | null = null;
+let droppedCount = 0;
 
 export function auditLog(context: AuditContext) {
   auditQueue.push({
@@ -23,6 +26,10 @@ export function auditLog(context: AuditContext) {
     ip: context.ip || 'unknown',
     userAgent: context.userAgent || 'unknown',
   });
+  if (auditQueue.length > AUDIT_QUEUE_LIMIT) {
+    droppedCount += auditQueue.length - AUDIT_QUEUE_LIMIT;
+    auditQueue.splice(0, auditQueue.length - AUDIT_QUEUE_LIMIT);
+  }
 
   if (!flushInterval) {
     flushInterval = setInterval(flushAuditLogs, 5000);
@@ -52,6 +59,10 @@ async function flushAuditLogs() {
   } catch (error) {
     console.error('Failed to write audit logs:', error);
     auditQueue.unshift(...logs);
+    if (auditQueue.length > AUDIT_QUEUE_LIMIT) {
+      droppedCount += auditQueue.length - AUDIT_QUEUE_LIMIT;
+      auditQueue.length = AUDIT_QUEUE_LIMIT;
+    }
   }
 }
 

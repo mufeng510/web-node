@@ -1,4 +1,4 @@
-import { copyFile } from 'node:fs/promises';
+import { copyFile, mkdir, unlink } from 'node:fs/promises';
 import { zValidator } from '@hono/zod-validator';
 import { desc, eq, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -52,10 +52,15 @@ backupRoutes.post('/', async (c) => {
   const backupDir = `${env.APP_DATA_ROOT}/backups`;
   const backupPath = `${backupDir}/webnote_${new Date().toISOString().replace(/[:.]/g, '-')}_${backupId}.db`;
 
-  await import('node:fs/promises').then((fs) => fs.mkdir(backupDir, { recursive: true }));
+  // A plain copy of a WAL-mode database can miss the latest transactions.
+  // Checkpoint first so the copied main file is self-contained.
+  db.$client.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+
+  await mkdir(backupDir, { recursive: true });
   await copyFile(sourcePath, backupPath);
 
-  const stats = await import('node:fs/promises').then((fs) => fs.stat(backupPath));
+  const { stat } = await import('node:fs/promises');
+  const stats = await stat(backupPath);
 
   await db.insert(dbBackups).values({
     id: backupId,
@@ -63,6 +68,17 @@ backupRoutes.post('/', async (c) => {
     size: stats.size,
     status: 'completed',
   });
+
+  // Honour DB_BACKUP_RETENTION_COUNT instead of letting backups grow forever.
+  const historical = await db
+    .select({ id: dbBackups.id, path: dbBackups.path })
+    .from(dbBackups)
+    .orderBy(desc(dbBackups.createdAt))
+    .all();
+  for (const old of historical.slice(env.DB_BACKUP_RETENTION_COUNT)) {
+    await unlink(old.path).catch(() => undefined);
+    await db.delete(dbBackups).where(eq(dbBackups.id, old.id));
+  }
 
   return c.json({ success: true, data: { id: backupId, path: backupPath, size: stats.size } });
 });

@@ -1,6 +1,6 @@
 import { zValidator } from '@hono/zod-validator';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { Hono } from 'hono';
+import { type Context, Hono, type Next } from 'hono';
 import { z } from 'zod';
 import { getDb } from '../../db/index.js';
 import { libraries } from '../../db/schema/libraries.js';
@@ -15,7 +15,13 @@ import { checkLibraryAccess, getAccessibleLibraries } from '../libraries/access.
 
 const mcpRoutes = new Hono<Env>();
 
-mcpRoutes.use('*', authMiddleware());
+// The manifest is fetched by external MCP clients with a Bearer token only;
+// they have no session cookie. Skip cookie auth for that one route and let its
+// handler validate the token. Token management endpoints keep cookie auth.
+mcpRoutes.use('*', async (c: Context<Env>, next: Next) => {
+  if (c.req.method === 'GET' && /\/manifest$/.test(c.req.path)) return next();
+  return authMiddleware()(c, next);
+});
 
 mcpRoutes.get(
   '/tokens',

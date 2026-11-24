@@ -2,7 +2,7 @@
 
 > **Browser-first, Self-hosted, Markdown-first, Obsidian-compatible, AI-native personal knowledge base**
 
-[中文版](./README.zh-CN.md) | [Website](https://web-note.github.io) | [Documentation](https://web-note.github.io/docs) | [Docker](https://github.com/web-note/web-note/pkgs/container/web-note)
+[中文版](./README.zh-CN.md) | [Website](https://web-note.github.io) | [Documentation](https://web-note.github.io/docs) | [Docker](https://github.com/mufeng510/web-node/pkgs/container/web-note)
 
 ---
 
@@ -29,17 +29,25 @@
 # Create directories
 mkdir -p /volume1/docker/webnote/data /volume1/docker/webnote/app-data
 
-# Create .env file
+# Create .env file. WEB_NOTE_VERSION pins the image to a released version;
+# pick one from https://github.com/mufeng510/web-node/releases (e.g. v0.11.2).
+# Remove WEB_NOTE_VERSION to use the `latest` tag instead.
 cat > /volume1/docker/webnote/.env << EOF
 MASTER_ENCRYPTION_KEY=$(openssl rand -base64 32)
 TZ=Asia/Shanghai
+WEB_NOTE_VERSION=v0.11.2
 EOF
 
-# Run with Docker Compose
+# Download the image-based compose file. The root docker-compose.yml builds
+# from source and is for local development only; it cannot be used here.
 cd /volume1/docker/webnote
-curl -O https://raw.githubusercontent.com/web-note/web-note/main/docker-compose.yml
-docker-compose up -d
+curl -fLO https://raw.githubusercontent.com/mufeng510/web-node/main/docker-compose.release.yml
+docker compose up -d
 ```
+
+`docker-compose up -d` works too on older Docker installs. The image pulled is
+`ghcr.io/mufeng510/web-note:<WEB_NOTE_VERSION>`, the same target the release
+workflow publishes.
 
 Open http://localhost:8080 and follow the setup wizard.
 
@@ -61,7 +69,8 @@ Open http://localhost:8080 and follow the setup wizard.
 version: '3.8'
 services:
   webnote:
-    image: ghcr.io/web-note/web-note:latest
+    # Pin to a release from https://github.com/mufeng510/web-node/releases
+    image: ghcr.io/mufeng510/web-note:v0.11.2
     container_name: webnote
     ports:
       - "8080:8080"
@@ -94,7 +103,7 @@ spec:
     spec:
       containers:
       - name: webnote
-        image: ghcr.io/web-note/web-note:latest
+        image: ghcr.io/mufeng510/web-note:v0.11.2
         ports:
         - containerPort: 8080
         env:
@@ -172,7 +181,8 @@ web-note/
 │   └── shared/           # Shared types
 ├── tests/                # Unit, Integration, E2E
 ├── scripts/              # Build, Dev, Migration scripts
-├── docker-compose.yml    # Local development
+├── docker-compose.yml    # Local development only (builds from source)
+├── docker-compose.release.yml # Image-based deployment (end users)
 ├── docker-compose.fnos.yml # FNOS deployment
 ├── Dockerfile            # Multi-arch build
 └── openapi.json          # API specification
@@ -192,8 +202,8 @@ web-note/
 
 ```bash
 # Clone repository
-git clone https://github.com/web-note/web-note.git
-cd web-note
+git clone https://github.com/mufeng510/web-node.git
+cd web-node
 
 # Install dependencies
 bun install
@@ -265,7 +275,7 @@ bun run test:e2e:ui
 
 ## 🤝 Contributing
 
-We welcome contributions! Please read our [Contributing Guide](CONTRIBUTING.md) first.
+We welcome contributions! Please read our [Contributing Guide](./README.md) section first.
 
 ### Development Workflow
 
@@ -323,7 +333,7 @@ This program is free software: you can redistribute it and/or modify it under th
 
 ## 📞 Support
 
-- [GitHub Issues](https://github.com/web-note/web-note/issues)
-- [Discussions](https://github.com/web-note/web-note/discussions)
+- [GitHub Issues](https://github.com/mufeng510/web-node/issues)
+- [Discussions](https://github.com/mufeng510/web-node/discussions)
 - [Discord](https://discord.gg/web-note)
 - [Email](mailto:support@web-note.dev)

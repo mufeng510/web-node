@@ -18,19 +18,13 @@ async function main() {
   console.log('📦 Installing dependencies...');
   await $`bun install --frozen-lockfile`.cwd(ROOT);
 
+  // Gates, not advisories: any failure must stop the build (and therefore the
+  // release) instead of shipping an unverified image.
   console.log('🔍 Running lint...');
-  try {
-    await $`bun run lint`.cwd(ROOT);
-  } catch {
-    console.warn('⚠️  Lint failed, continuing...');
-  }
+  await $`bun run lint`.cwd(ROOT);
 
   console.log('🧪 Running tests...');
-  try {
-    await $`bun run test`.cwd(ROOT);
-  } catch {
-    console.warn('⚠️  Tests failed, continuing...');
-  }
+  await $`bun run test`.cwd(ROOT);
 
   console.log('🏗️  Building frontend...');
   await $`bunx vite build`.cwd(ROOT);

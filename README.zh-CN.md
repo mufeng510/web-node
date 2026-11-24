@@ -2,7 +2,7 @@
 
 > **浏览器优先、自托管、Markdown 优先、Obsidian 兼容、AI 原生的个人知识库**
 
-[English](./README.md) | [官网](https://web-note.github.io) | [文档](https://web-note.github.io/docs) | [Docker](https://github.com/web-note/web-note/pkgs/container/web-note)
+[English](./README.md) | [官网](https://web-note.github.io) | [文档](https://web-note.github.io/docs) | [Docker](https://github.com/mufeng510/web-node/pkgs/container/web-note)
 
 ---
 
@@ -29,17 +29,24 @@
 # 创建目录
 mkdir -p /volume1/docker/webnote/data /volume1/docker/webnote/app-data
 
-# 创建 .env 文件
+# 创建 .env 文件。WEB_NOTE_VERSION 用于固定镜像版本，可从
+# https://github.com/mufeng510/web-node/releases 选择（例如 v0.11.2）。
+# 删除 WEB_NOTE_VERSION 则使用 `latest` 标签。
 cat > /volume1/docker/webnote/.env << EOF
 MASTER_ENCRYPTION_KEY=$(openssl rand -base64 32)
 TZ=Asia/Shanghai
+WEB_NOTE_VERSION=v0.11.2
 EOF
 
-# 使用 Docker Compose 运行
+# 下载镜像版 compose 文件。根目录的 docker-compose.yml 是本地开发用的源码构建版，
+# 不能用于此处部署。
 cd /volume1/docker/webnote
-curl -O https://raw.githubusercontent.com/web-note/web-note/main/docker-compose.yml
-docker-compose up -d
+curl -fLO https://raw.githubusercontent.com/mufeng510/web-node/main/docker-compose.release.yml
+docker compose up -d
 ```
+
+旧版 Docker 也可以使用 `docker-compose up -d`。拉取的镜像为
+`ghcr.io/mufeng510/web-note:<WEB_NOTE_VERSION>`，与发布流程实际推送的地址一致。
 
 在浏览器打开 http://localhost:8080 并按照设置向导操作。
 
@@ -61,7 +68,8 @@ docker-compose up -d
 version: '3.8'
 services:
   webnote:
-    image: ghcr.io/web-note/web-note:latest
+    # 版本请从 https://github.com/mufeng510/web-node/releases 选择
+    image: ghcr.io/mufeng510/web-note:v0.11.2
     container_name: webnote
     ports:
       - "8080:8080"
@@ -94,7 +102,7 @@ spec:
     spec:
       containers:
       - name: webnote
-        image: ghcr.io/web-note/web-note:latest
+        image: ghcr.io/mufeng510/web-note:v0.11.2
         ports:
         - containerPort: 8080
         env:
@@ -172,7 +180,8 @@ web-note/
 │   └── shared/           # 共享类型
 ├── tests/                # 单元、集成、E2E 测试
 ├── scripts/              # 构建、开发、迁移脚本
-├── docker-compose.yml    # 本地开发
+├── docker-compose.yml    # 仅本地开发（从源码构建）
+├── docker-compose.release.yml # 镜像版部署（终端用户）
 ├── docker-compose.fnos.yml # FNOS 部署
 ├── Dockerfile            # 多架构构建
 └── openapi.json          # API 规范
@@ -192,8 +201,8 @@ web-note/
 
 ```bash
 # 克隆仓库
-git clone https://github.com/web-note/web-note.git
-cd web-note
+git clone https://github.com/mufeng510/web-node.git
+cd web-node
 
 # 安装依赖
 bun install
@@ -265,7 +274,7 @@ bun run test:e2e:ui
 
 ## 🤝 贡献
 
-欢迎贡献！请先阅读我们的 [贡献指南](CONTRIBUTING.md)。
+欢迎贡献！请先阅读本 README 的 [贡献指南](./README.md) 章节。
 
 ### 开发工作流
 
@@ -323,7 +332,7 @@ GNU 通用公共许可证 v3.0 — 详见 [LICENSE](LICENSE)。
 
 ## 📞 支持
 
-- [GitHub Issues](https://github.com/web-note/web-note/issues)
-- [Discussions](https://github.com/web-note/web-note/discussions)
+- [GitHub Issues](https://github.com/mufeng510/web-node/issues)
+- [Discussions](https://github.com/mufeng510/web-node/discussions)
 - [Discord](https://discord.gg/web-note)
 - [邮件](mailto:support@web-note.dev)

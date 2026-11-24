@@ -26,7 +26,11 @@ vi.mock('@backend/db/index.js', () => ({
         findMany: async () => [],
       },
     },
-    update: () => ({ set: () => ({ where: async () => {} }) }),
+    update: () => ({
+      set: () => ({
+        where: () => ({ returning: async () => [{ id: 'f1' }] }),
+      }),
+    }),
     insert: () => ({ values: async () => {} }),
   }),
   closeDb: vi.fn(),

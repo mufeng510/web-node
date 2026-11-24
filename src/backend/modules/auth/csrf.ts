@@ -24,8 +24,6 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * 替用户伪造 Authorization 头，本身不受 CSRF 影响；且非浏览器客户端（如
  * OpenCode 的 MCP 集成）不会去读 CSRF cookie，强制校验只会把它们打挂。
  */
-const BEARER_EXEMPT_PREFIXES = ['/api/v1/mcp'];
-
 export function generateCsrfToken(): string {
   return generateSecureToken(32);
 }
@@ -137,10 +135,8 @@ export function csrfMiddleware() {
       return next();
     }
 
-    if (BEARER_EXEMPT_PREFIXES.some((prefix) => c.req.path.startsWith(prefix))) {
-      return next();
-    }
-
+    // Only Bearer requests are exempt. Exempting a whole path prefix would also
+    // drop CSRF protection for session-authenticated MCP token management.
     if (isBearerRequest(c)) {
       return next();
     }

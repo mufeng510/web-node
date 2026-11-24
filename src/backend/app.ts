@@ -51,18 +51,24 @@ export function createApp() {
   // Hono 的中间件对之后注册的路由才生效，所以必须放在所有 api.route() 之前。
   app.use('/api/*', csrfMiddleware());
 
-  app.use(
-    '/api/*',
-    cors({
-      origin: env.FRONTEND_URL || '*',
-      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token', 'x-request-id'],
-      // x-csrf-token 由登录/初始化响应头下发，前端必须能读到它
-      exposeHeaders: ['x-request-id', 'x-csrf-token'],
-      credentials: true,
-      maxAge: 86400,
-    })
-  );
+  // Never combine `*` with credentials: browsers reject it, and reflecting an
+  // arbitrary Origin would weaken the CSRF boundary. Same-origin deployments
+  // need no CORS middleware at all.
+  const corsOrigin = env.CORS_ORIGIN || env.FRONTEND_URL;
+  if (corsOrigin) {
+    app.use(
+      '/api/*',
+      cors({
+        origin: corsOrigin,
+        allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowHeaders: ['Content-Type', 'Authorization', 'x-csrf-token', 'x-request-id'],
+        // x-csrf-token 由登录/初始化响应头下发，前端必须能读到它
+        exposeHeaders: ['x-request-id', 'x-csrf-token'],
+        credentials: true,
+        maxAge: 86400,
+      })
+    );
+  }
 
   app.get('/health', (c) => {
     const db = getDb();
@@ -96,6 +102,12 @@ export function createApp() {
   api.route('/notifications', notificationRoutes);
   api.route('/webhooks', webhookRoutes);
   api.route('/settings', settingsRoutes);
+
+  // Unknown API routes must not fall through to the SPA index.html — the
+  // frontend would try to parse HTML as an JSON envelope.
+  app.all('/api/*', (c) =>
+    c.json({ success: false, error: { code: 'NOT_FOUND', message: 'API endpoint not found' } }, 404)
+  );
 
   // Serve frontend static files from dist/public (production build)
   const publicDir = resolve(process.cwd(), 'dist/public');

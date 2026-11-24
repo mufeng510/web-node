@@ -1,4 +1,5 @@
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { getEnv } from '../config/env.js';
 import { PathTraversalError, SymlinkEscapeError } from './errors.js';
 
@@ -58,12 +59,53 @@ export function getRelativePath(libraryRoot: string, absolutePath: string): stri
   return normalizePath(rel);
 }
 
+/**
+ * 返回路径的真实位置。目标不存在时从最近的已存在祖先推导，
+ * 这样才能拦住“符号链接目录 + 新建文件名”的逃逸。
+ */
+function resolveRealPath(path: string): string | undefined {
+  let current = path;
+  const missing: string[] = [];
+
+  while (true) {
+    let real: string | undefined;
+    try {
+      real = realpathSync(current);
+    } catch (error) {
+      // 路径不存在，或软链指向的目标不存在时都会抛 ENOENT：
+      // 继续向上一级找最近的已存在祖先；其他错误（如 ELOOP）则跳过校验。
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
+    }
+    if (real !== undefined) {
+      return missing.length === 0 ? real : resolve(real, ...missing.reverse());
+    }
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    missing.push(basename(current));
+    current = parent;
+  }
+}
+
 export function getAbsolutePath(libraryRoot: string, relativePath: string): string {
   const normalized = normalizePath(relativePath);
   if (isAbsolute(normalized)) {
     throw new PathTraversalError(relativePath);
   }
-  return resolve(libraryRoot, normalized);
+
+  const absolutePath = resolve(libraryRoot, normalized);
+  if (!isPathInLibrary(libraryRoot, absolutePath)) {
+    throw new PathTraversalError(relativePath);
+  }
+
+  // 已存在（或祖先存在）的路径再按真实路径校验一次，防止符号链接逃逸。
+  // 用真实库根作基准，避免库根本身是软链时误报。
+  const realRoot = resolveRealPath(resolve(libraryRoot));
+  const realTarget = resolveRealPath(absolutePath);
+  if (realRoot !== undefined && realTarget !== undefined) {
+    validateSymlink(realRoot, relativePath, realTarget);
+  }
+
+  return absolutePath;
 }
 
 export function isHiddenFile(name: string): boolean {

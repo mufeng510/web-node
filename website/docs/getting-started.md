@@ -28,21 +28,31 @@ mkdir -p /volume1/docker/webnote/data /volume1/docker/webnote/app-data
 cat > /volume1/docker/webnote/.env << EOF
 MASTER_ENCRYPTION_KEY=$(openssl rand -base64 32)
 TZ=Asia/Shanghai
+# Pin a released version from https://github.com/mufeng510/web-node/releases
+WEB_NOTE_VERSION=v0.11.2
 EOF
 ```
 
+`WEB_NOTE_VERSION` selects the image tag (`ghcr.io/mufeng510/web-note:<version>`,
+the image published by the release workflow). Remove it to follow `latest`.
+
 ### 3. Download Docker Compose
+
+The root `docker-compose.yml` builds from source and is for local development;
+download the image-based release compose instead:
 
 ```bash
 cd /volume1/docker/webnote
-curl -O https://raw.githubusercontent.com/web-note/web-note/main/docker-compose.yml
+curl -fLO https://raw.githubusercontent.com/mufeng510/web-node/main/docker-compose.release.yml
 ```
 
 ### 4. Start Web Note
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
+
+`docker-compose up -d` also works on older Docker installations.
 
 ### 5. Access Web Note
 
@@ -128,7 +138,7 @@ Use the Properties panel (right sidebar) for visual editing.
 
 ### Port Already in Use
 
-Change the port in `docker-compose.yml`:
+Change the port in `docker-compose.release.yml`:
 
 ```yaml
 ports:
@@ -158,6 +168,6 @@ Common issues:
 
 ## Support
 
-- [GitHub Issues](https://github.com/web-note/web-note/issues)
+- [GitHub Issues](https://github.com/mufeng510/web-node/issues)
 - [Discord](https://discord.gg/web-note)
 - [Documentation](https://web-note.github.io/docs)

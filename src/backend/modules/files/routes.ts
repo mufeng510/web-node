@@ -1,7 +1,8 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { zValidator } from '@hono/zod-validator';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDb } from '../../db/index.js';
@@ -16,13 +17,46 @@ import {
   ValidationError,
 } from '../../utils/errors.js';
 import { createId } from '../../utils/id.js';
-import { getAbsolutePath, getLibraryRoot } from '../../utils/path.js';
+import { getAbsolutePath, getLibraryRoot, getRelativePath } from '../../utils/path.js';
 import { checkLibraryAccess } from '../libraries/access.js';
 import { readLibraryConfig } from '../libraries/config.js';
 
 const fileRoutes = new Hono<Env>();
 
+/** Keep descendant rows pointing at the new location after moving a folder. */
+async function updateChildPaths(
+  db: ReturnType<typeof getDb>,
+  libraryId: string,
+  oldPrefix: string,
+  newPrefix: string
+) {
+  const children = await db
+    .select({ id: files.id, path: files.path })
+    .from(files)
+    .where(and(eq(files.libraryId, libraryId), like(files.path, `${oldPrefix}/%`)));
+  for (const child of children) {
+    await db
+      .update(files)
+      .set({ path: `${newPrefix}${child.path.slice(oldPrefix.length)}`, updatedAt: new Date() })
+      .where(eq(files.id, child.id));
+  }
+}
+
 fileRoutes.use('*', authMiddleware());
+
+/** 库内相对路径：拒绝 .. 段、绝对路径和反斜杠变体（Hono 会解码 %2F） */
+const safeRelativePath = z
+  .string()
+  .min(1)
+  .refine((value) => !value.split(/[\\/]/).includes('..'), 'Path must not contain ".." segments')
+  .refine((value) => !/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(value), 'Path must be relative');
+
+/** 文件名/目录名：不允许路径分隔符或 .. */
+const safeFileName = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine((value) => value !== '.' && value !== '..' && !/[\\/]/.test(value), 'Invalid file name');
 
 fileRoutes.get('/:libraryId/tree', async (c) => {
   const userId = c.get('userId');
@@ -79,7 +113,7 @@ fileRoutes.post(
   zValidator(
     'json',
     z.object({
-      path: z.string().min(1),
+      path: safeRelativePath,
       content: z.string().optional(),
       isDir: z.boolean().default(false),
     })
@@ -89,7 +123,7 @@ fileRoutes.post(
     const libraryId = c.req.param('libraryId');
     const { path, content = '', isDir } = c.req.valid('json');
 
-    const { library } = await checkLibraryAccess(userId, libraryId);
+    const { library } = await checkLibraryAccess(userId, libraryId, 'member');
     const config = await readLibraryConfig(library.path);
     if (config?.readOnly) throw new AuthorizationError('Library is read-only');
 
@@ -148,7 +182,7 @@ fileRoutes.patch(
     const filePath = c.req.param('filePath') || '';
     const { content, expectedHash, expectedVersion } = c.req.valid('json');
 
-    const { library } = await checkLibraryAccess(userId, libraryId);
+    const { library } = await checkLibraryAccess(userId, libraryId, 'member');
     const config = await readLibraryConfig(library.path);
     if (config?.readOnly) throw new AuthorizationError('Library is read-only');
 
@@ -176,16 +210,27 @@ fileRoutes.patch(
     }
 
     if (content !== undefined) {
-      const tempPath = `${absolutePath}.tmp`;
+      // A shared `.tmp` name makes concurrent saves clobber each other.
+      const tempPath = `${absolutePath}.${createId()}.tmp`;
       await writeFile(tempPath, content, 'utf-8');
       await rename(tempPath, absolutePath);
     }
 
     const stats = await stat(absolutePath);
-    await db
+    // Carry the expected version into the write condition: a concurrent save
+    // that slipped past the earlier check must not be reported as success.
+    const updated = await db
       .update(files)
       .set({ size: stats.size, mtime: stats.mtime, version: sql`${files.version} + 1` })
-      .where(eq(files.id, existing.id));
+      .where(
+        expectedVersion === undefined
+          ? eq(files.id, existing.id)
+          : and(eq(files.id, existing.id), eq(files.version, expectedVersion))
+      )
+      .returning({ id: files.id });
+    if (expectedVersion !== undefined && updated.length === 0) {
+      throw new ConcurrencyError(expectedVersion, existing.version + 1);
+    }
 
     auditLog({
       userId,
@@ -208,8 +253,8 @@ fileRoutes.post(
       moves: z
         .array(
           z.object({
-            sourcePath: z.string().min(1),
-            targetPath: z.string().min(1),
+            sourcePath: safeRelativePath,
+            targetPath: safeRelativePath,
           })
         )
         .min(1)
@@ -221,7 +266,7 @@ fileRoutes.post(
     const libraryId = c.req.param('libraryId');
     const { moves } = c.req.valid('json');
 
-    const { library } = await checkLibraryAccess(userId, libraryId);
+    const { library } = await checkLibraryAccess(userId, libraryId, 'member');
     const config = await readLibraryConfig(library.path);
     if (config?.readOnly) throw new AuthorizationError('Library is read-only');
 
@@ -233,6 +278,9 @@ fileRoutes.post(
         const sourceAbs = getAbsolutePath(library.path, sourcePath);
         const targetAbs = getAbsolutePath(library.path, targetPath);
 
+        if (existsSync(targetAbs)) {
+          throw new ValidationError(`Target already exists: ${targetPath}`);
+        }
         await mkdir(dirname(targetAbs), { recursive: true });
         await rename(sourceAbs, targetAbs);
 
@@ -240,11 +288,7 @@ fileRoutes.post(
           .update(files)
           .set({ path: targetPath, name: targetPath.split('/').pop() || '', updatedAt: new Date() })
           .where(and(eq(files.libraryId, libraryId), eq(files.path, sourcePath)));
-
-        await db
-          .update(files)
-          .set({ path: targetPath, updatedAt: new Date() })
-          .where(and(eq(files.libraryId, libraryId), eq(files.path, sourcePath)));
+        await updateChildPaths(db, libraryId, sourcePath, targetPath);
 
         results.push({ sourcePath, targetPath, success: true });
       } catch (error) {
@@ -265,7 +309,10 @@ fileRoutes.post(
       metadata: { moves: results },
     });
 
-    return c.json({ success: true, data: { results } });
+    return c.json({
+      success: results.every((result: { success: boolean }) => result.success),
+      data: { results },
+    });
   }
 );
 
@@ -277,8 +324,8 @@ fileRoutes.post(
       renames: z
         .array(
           z.object({
-            path: z.string().min(1),
-            newName: z.string().min(1).max(255),
+            path: safeRelativePath,
+            newName: safeFileName,
           })
         )
         .min(1)
@@ -290,7 +337,7 @@ fileRoutes.post(
     const libraryId = c.req.param('libraryId');
     const { renames } = c.req.valid('json');
 
-    const { library } = await checkLibraryAccess(userId, libraryId);
+    const { library } = await checkLibraryAccess(userId, libraryId, 'member');
     const config = await readLibraryConfig(library.path);
     if (config?.readOnly) throw new AuthorizationError('Library is read-only');
 
@@ -304,12 +351,16 @@ fileRoutes.post(
         const sourceAbs = getAbsolutePath(library.path, path);
         const targetAbs = getAbsolutePath(library.path, newPath);
 
+        if (existsSync(targetAbs)) {
+          throw new ValidationError(`Target already exists: ${newPath}`);
+        }
         await rename(sourceAbs, targetAbs);
 
         await db
           .update(files)
           .set({ path: newPath, name: newName, updatedAt: new Date() })
           .where(and(eq(files.libraryId, libraryId), eq(files.path, path)));
+        await updateChildPaths(db, libraryId, path, newPath);
 
         results.push({ path, newPath, success: true });
       } catch (error) {
@@ -329,7 +380,10 @@ fileRoutes.post(
       metadata: { renames: results },
     });
 
-    return c.json({ success: true, data: { results } });
+    return c.json({
+      success: results.every((result: { success: boolean }) => result.success),
+      data: { results },
+    });
   }
 );
 
@@ -338,7 +392,7 @@ fileRoutes.delete('/:libraryId/:filePath{.+$}', async (c) => {
   const libraryId = c.req.param('libraryId');
   const filePath = c.req.param('filePath') || '';
 
-  const { library } = await checkLibraryAccess(userId, libraryId);
+  const { library } = await checkLibraryAccess(userId, libraryId, 'member');
   const config = await readLibraryConfig(library.path);
   if (config?.readOnly) throw new AuthorizationError('Library is read-only');
 
@@ -348,18 +402,19 @@ fileRoutes.delete('/:libraryId/:filePath{.+$}', async (c) => {
   });
   if (!existing) throw new NotFoundError('File', filePath);
 
-  const trashPath = join(
-    getLibraryRoot(library.path),
-    '.webnote',
-    'trash',
-    `${Date.now()}_${filePath.replace(/\//g, '_')}`
-  );
-  await mkdir(dirname(trashPath), { recursive: true });
+  const libraryRoot = getLibraryRoot(library.path);
+  const trashDir = join(libraryRoot, '.webnote', 'trash');
+  // createId() 带时间戳 + 实例号 + 递增计数，保证同毫秒/同名文件不互相覆盖
+  const trashName = `${Date.now()}_${filePath.replace(/[\\/]/g, '_')}_${createId()}`;
+  const trashPath = join(trashDir, trashName);
+  await mkdir(trashDir, { recursive: true });
   await rename(getAbsolutePath(library.path, filePath), trashPath);
 
+  // trashPath 已经含 .webnote/trash/，这里只需取相对库根的单一路径
+  const trashRelativePath = getRelativePath(libraryRoot, trashPath);
   await db
     .update(files)
-    .set({ path: `.webnote/trash/${relative(library.path, trashPath)}`, updatedAt: new Date() })
+    .set({ path: trashRelativePath, updatedAt: new Date() })
     .where(eq(files.id, existing.id));
 
   auditLog({
@@ -379,12 +434,16 @@ fileRoutes.post('/:libraryId/upload', async (c) => {
   const libraryId = c.req.param('libraryId');
   const body = await c.req.parseBody();
   const file = body.file as File;
-  const targetDir = (body.targetDir as string) || 'attachments';
+  const targetDirInput = (body.targetDir as string) || 'attachments';
   const _overwrite = body.overwrite === 'true';
 
   if (!file) throw new ValidationError('No file provided');
 
-  const { library } = await checkLibraryAccess(userId, libraryId);
+  const parsedTargetDir = safeRelativePath.safeParse(targetDirInput);
+  if (!parsedTargetDir.success) throw new ValidationError('Invalid targetDir');
+  const targetDir = parsedTargetDir.data;
+
+  const { library } = await checkLibraryAccess(userId, libraryId, 'member');
   const config = await readLibraryConfig(library.path);
   if (config?.readOnly) throw new AuthorizationError('Library is read-only');
 
@@ -392,6 +451,7 @@ fileRoutes.post('/:libraryId/upload', async (c) => {
   await mkdir(targetAbs, { recursive: true });
 
   const fileName = file.name;
+  if (!safeFileName.safeParse(fileName).success) throw new ValidationError('Invalid file name');
   const destPath = join(targetAbs, fileName);
   const relativeDest = join(targetDir, fileName);
 

@@ -36,7 +36,9 @@ import { Textarea } from '../components/ui/Textarea';
 import { ToolbarButton } from '../components/ui/ToolbarButton';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useTranslation } from '../hooks/useTranslation';
+import { onFileDeleted } from '../lib/fileEvents';
 import { applyHeadingIds, outlineOf } from '../lib/markdownOutline';
+import { encodePath } from '../lib/path';
 import { cn } from '../lib/utils';
 import { routes } from '../routes';
 import { api } from '../services/api';
@@ -54,10 +56,6 @@ type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
 /** 停止输入多久后自动落盘 */
 const AUTOSAVE_DELAY_MS = 1500;
-
-function encodePath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
-}
 
 export function Editor() {
   const { t } = useTranslation();
@@ -120,6 +118,23 @@ export function Editor() {
   const fileExistsRef = useRef(false);
   /** 正在写盘时置位，防止防抖回调与手动保存并发写同一个文件 */
   const savingRef = useRef(false);
+
+  // The file tree can delete the note that is open here. Its navigation would
+  // otherwise run the cleanup flush below, and saveNote's POST fallback would
+  // recreate the just-deleted file. Mark the snapshot as current so both
+  // cleanup paths become no-ops. The event is synchronous, before navigation.
+  useEffect(
+    () =>
+      onFileDeleted(({ libraryId: deletedLibrary, path }) => {
+        if (deletedLibrary !== libraryId || path !== splatRef.current) return;
+        fileExistsRef.current = false;
+        savedContentRef.current = contentRef.current;
+        setFileExists(false);
+        setSaveState('saved');
+      }),
+    [libraryId]
+  );
+
   const [showLinks, setShowLinks] = useState(false);
   const [backlinks, setBacklinks] = useState<
     { sourcePath: string; sourceName: string; type: string; target: string }[]

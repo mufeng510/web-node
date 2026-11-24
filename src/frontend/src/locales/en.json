@@ -633,7 +633,12 @@
       "expandFolder": "Expand folder",
       "couldNotLoadFiles": "Could not load files",
       "noFilesYet": "No files yet",
-      "createNote": "Create a note to see it appear here."
+      "createNote": "Create a note to see it appear here.",
+      "ariaDelete": "Delete {{name}}",
+      "deleteFile": "Delete file",
+      "confirmDelete": "Delete “{{name}}”? The file will be moved to trash.",
+      "deleting": "Deleting…",
+      "errorDeleteFailed": "Failed to delete"
     },
     "commandPalette": {
       "label": "Command palette",

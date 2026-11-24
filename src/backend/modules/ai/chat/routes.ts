@@ -1,5 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
-import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { getDb } from '../../../db/index.js';
@@ -98,7 +98,7 @@ chatRoutes.get(
     }
 
     if (cursor) {
-      conditions.push(gt(conversations.updatedAt, new Date(cursor)));
+      conditions.push(lt(conversations.updatedAt, new Date(cursor)));
     }
 
     const query = db

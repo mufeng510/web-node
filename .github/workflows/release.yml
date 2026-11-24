@@ -14,12 +14,11 @@ on:
 permissions:
   contents: write
   packages: write
-  id-token: write
 
-# Serialize releases on the same ref: concurrent pushes must not publish
-# `latest` / the same computed version tag at the same time.
+# One fixed group for every trigger: a tag push, a main push and a manual
+# dispatch must never publish `latest` / the same version concurrently.
 concurrency:
-  group: release-${{ github.ref }}
+  group: web-note-release
   cancel-in-progress: false
 
 jobs:
@@ -31,12 +30,27 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Validate before doing any work. Inputs are passed through the
+      # environment rather than interpolated into the shell script.
+      - name: Validate manual version input
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.version != ''
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$INPUT_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "❌ Invalid version '$INPUT_VERSION': expected ^v?\\d+\\.\\d+\\.\\d+$" >&2
+            exit 1
+          fi
+
       - uses: oven-sh/setup-bun@v1
         with:
           bun-version: '1.4'
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
 
       - name: Run tests
         run: bun run test
@@ -65,34 +79,48 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract version
+      - name: Extract and validate version
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TRIGGER_REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [[ "${{ github.event.inputs.version }}" != "" ]]; then
-            VERSION="${{ github.event.inputs.version }}"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            VERSION="${{ github.ref_name }}"
+          if [[ -n "$INPUT_VERSION" ]]; then
+            VERSION="$INPUT_VERSION"
+          elif [[ "$TRIGGER_REF" == refs/tags/v* ]]; then
+            VERSION="$REF_NAME"
           else
             # Auto-calculate from conventional commits (script prints JSON)
             VERSION=$(bun run scripts/calculate-version.ts | sed -E 's/.*"version":"([^"]+)".*/\1/')
           fi
-          # Normalize to vX.Y.Z so branch pushes, tags and manual inputs share one format
+
+          # Normalize to vX.Y.Z so branch pushes, tags and manual inputs share one format.
           VERSION="${VERSION#v}"
           VERSION="v${VERSION}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          # Branch pushes with no feat/fix resolve to an already-released tag: skip publish
-          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" != refs/tags/* ]]; then
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "❌ Invalid release version '$VERSION': expected vX.Y.Z" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          HIGHEST=$(git tag --list "v*" | sed 's/^v//' | sort -V | tail -1)
+
+          # A tag push *defines* this version, so its own tag always exists.
+          # Skip the "already released" check only for that case; main pushes
+          # with no feat/fix and manual dispatches still must not republish.
+          if [[ "$TRIGGER_REF" != refs/tags/* ]]; then
             if git rev-parse "$VERSION" >/dev/null 2>&1; then
-              echo "skip=true" >> $GITHUB_OUTPUT
+              echo "skip=true" >> "$GITHUB_OUTPUT"
               echo "Version $VERSION already released, skipping publish"
             fi
-            # Never publish a version older than an existing release, even if an
-            # out-of-order tag made the computed value look newer than the last one.
-            HIGHEST=$(git tag --list "v*" | sed 's/^v//' | sort -V | tail -1)
-            if [[ -n "$HIGHEST" ]] && [[ "$(printf '%s\n%s\n' "$HIGHEST" "${VERSION#v}" | sort -V | tail -1)" != "${VERSION#v}" ]]; then
-              echo "skip=true" >> $GITHUB_OUTPUT
-              echo "Computed $VERSION is older than existing release v$HIGHEST, skipping publish"
-            fi
+          fi
+
+          # Downgrade guard applies to EVERY trigger: an out-of-order tag or
+          # manual input must never overwrite a newer release / `latest`.
+          if [[ -n "$HIGHEST" ]] && [[ "$(printf '%s\n%s\n' "$HIGHEST" "${VERSION#v}" | sort -V | tail -1)" != "${VERSION#v}" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Refusing to publish $VERSION: older than existing release v$HIGHEST"
           fi
 
       - name: Build and push Docker image

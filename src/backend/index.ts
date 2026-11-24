@@ -4,12 +4,16 @@ import { getEnv } from './config/env.js';
 import { closeDb } from './db/index.js';
 import { flushAuditLogsNow } from './middleware/audit.js';
 import { initAutoBackup, stopAutoBackup } from './modules/git/auto-backup.js';
+import { startAllWatchers, stopAllWatchers } from './modules/libraries/watcher.js';
 
 const app = createApp();
 const env = getEnv();
 
 // 启动 Git 自动备份定时任务（加载所有启用 autoBackup 的库）
 initAutoBackup();
+
+// Watchers are not persisted: restore them for all existing libraries on boot.
+startAllWatchers().catch((error) => console.error('[Watcher] Failed to start watchers:', error));
 
 let isShuttingDown = false;
 
@@ -29,6 +33,13 @@ async function shutdown(signal: string) {
   try {
     stopAutoBackup();
     console.log('Git auto-backup scheduler stopped');
+  } catch {
+    // ignore
+  }
+
+  try {
+    stopAllWatchers();
+    console.log('File watchers stopped');
   } catch {
     // ignore
   }
