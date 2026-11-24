@@ -1,7 +1,8 @@
 import { zValidator } from '@hono/zod-validator';
+import { fail, ok } from '@shared/envelope';
+import { changePasswordSchema, loginSchema, setupSchema } from '@shared/schemas/auth';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { z } from 'zod';
 import { getEnv } from '../../config/env.js';
 import { getDb } from '../../db/index.js';
 import { sessions } from '../../db/schema/sessions.js';
@@ -26,46 +27,12 @@ import { authenticateUser, changePassword, hashPassword } from './password.js';
 
 const auth = new Hono<Env>();
 
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-  rememberMe: z.boolean().optional(),
-});
-
-const setupSchema = z
-  .object({
-    email: z.string().email(),
-    password: z.string().min(8).max(128),
-    confirmPassword: z.string(),
-    baseUrl: z.string().url().optional(),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });
-
-const changePasswordSchema = z
-  .object({
-    currentPassword: z.string().min(1),
-    newPassword: z.string().min(8).max(128),
-    // The UI confirms the new password locally; keep the server check when the
-    // field is sent, but don't reject API clients that omit it.
-    confirmPassword: z.string().optional(),
-  })
-  .refine(
-    (data) => data.confirmPassword === undefined || data.newPassword === data.confirmPassword,
-    {
-      message: 'Passwords do not match',
-      path: ['confirmPassword'],
-    }
-  );
-
 auth.get('/setup-status', async (c) => {
   const db = getDb();
   const existingAdmin = await db.query.users.findFirst({
     where: eq(users.role, 'admin'),
   });
-  return c.json({ success: true, data: { needsSetup: !existingAdmin } });
+  return c.json(ok({ needsSetup: !existingAdmin }));
 });
 
 auth.post('/setup', zValidator('json', setupSchema), async (c) => {
@@ -76,10 +43,7 @@ auth.post('/setup', zValidator('json', setupSchema), async (c) => {
 
   if (existingAdmin) {
     return c.json(
-      {
-        success: false,
-        error: { code: 'ALREADY_INITIALIZED', message: 'System already initialized' },
-      },
+      fail({ code: 'ALREADY_INITIALIZED', message: 'System already initialized' }),
       400
     );
   }
@@ -117,10 +81,7 @@ auth.post('/setup', zValidator('json', setupSchema), async (c) => {
     userAgent: c.req.header('user-agent'),
   });
 
-  return c.json({
-    success: true,
-    data: { user: { id: userId, email, role: 'admin' }, expiresAt },
-  });
+  return c.json(ok({ user: { id: userId, email, role: 'admin' }, expiresAt }));
 });
 
 auth.post('/login', zValidator('json', loginSchema), async (c) => {
@@ -150,10 +111,7 @@ auth.post('/login', zValidator('json', loginSchema), async (c) => {
     userAgent: c.req.header('user-agent'),
   });
 
-  return c.json({
-    success: true,
-    data: { user: { id: user.id, email: user.email, role: user.role }, expiresAt },
-  });
+  return c.json(ok({ user: { id: user.id, email: user.email, role: user.role }, expiresAt }));
 });
 
 auth.post('/logout', async (c) => {
@@ -203,25 +161,16 @@ auth.post('/logout-all', authMiddleware(), async (c) => {
 auth.get('/me', authMiddleware(), async (c) => {
   const userId = c.get('userId');
   if (!userId) {
-    return c.json(
-      { success: false, error: { code: 'NOT_AUTHENTICATED', message: 'Not authenticated' } },
-      401
-    );
+    return c.json(fail({ code: 'NOT_AUTHENTICATED', message: 'Not authenticated' }), 401);
   }
 
   const db = getDb();
   const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
   if (!user) {
-    return c.json(
-      { success: false, error: { code: 'USER_NOT_FOUND', message: 'User not found' } },
-      404
-    );
+    return c.json(fail({ code: 'USER_NOT_FOUND', message: 'User not found' }), 404);
   }
 
-  return c.json({
-    success: true,
-    data: { id: user.id, email: user.email, role: user.role, createdAt: user.createdAt },
-  });
+  return c.json(ok({ id: user.id, email: user.email, role: user.role, createdAt: user.createdAt }));
 });
 
 auth.post(

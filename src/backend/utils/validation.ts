@@ -1,34 +1,11 @@
 import { z } from 'zod';
 
-// Auth schemas
-export const LoginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-  rememberMe: z.boolean().optional(),
-});
-
-export const SetupWizardSchema = z
-  .object({
-    email: z.string().email(),
-    password: z.string().min(8).max(128),
-    confirmPassword: z.string(),
-    baseUrl: z.string().url().optional(),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });
-
-export const ChangePasswordSchema = z
-  .object({
-    currentPassword: z.string().min(1),
-    newPassword: z.string().min(8).max(128),
-    confirmPassword: z.string(),
-  })
-  .refine((data) => data.newPassword === data.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });
+// Auth schemas — 单一来源在 @shared/schemas/auth，这里保留旧命名作为兼容别名。
+export {
+  changePasswordSchema as ChangePasswordSchema,
+  loginSchema as LoginSchema,
+  setupSchema as SetupWizardSchema,
+} from '@shared/schemas/auth';
 
 // User schemas
 export const CreateUserSchema = z.object({

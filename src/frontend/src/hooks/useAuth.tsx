@@ -1,28 +1,14 @@
+import type { MePayload, SessionPayload, SetupStatus, UserDto } from '@shared/dto/auth';
 import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
-  type ApiResult,
   api,
   resetCsrfToken,
   setSuppressAuthRedirect,
   withSuppressedAuthRedirect,
 } from '../services/api';
 
-interface User {
-  id: string;
-  email: string;
-  role: 'admin' | 'user';
-}
-
-interface SessionPayload {
-  user: User;
-  expiresAt: string;
-}
-
-/** `GET /auth/me` returns the user flat; older payloads nest it under `user`. */
-type MePayload = User & { user?: User };
-
 interface AuthContextType {
-  user: User | null;
+  user: UserDto | null;
   loading: boolean;
   needsSetup: boolean;
   login: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
@@ -36,14 +22,14 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<UserDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [setupComplete, setSetupComplete] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
 
   const fetchUser = async () => {
     try {
-      const response = (await api.get('/auth/me')) as unknown as ApiResult<MePayload>;
+      const response = await api.get<MePayload>('/auth/me');
       if (response.success) {
         setUser(response.data.user ?? response.data);
       } else {
@@ -63,9 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const checkSetup = useCallback(async () => {
     setSuppressAuthRedirect(true);
     try {
-      const statusResponse = (await api.get('/auth/setup-status')) as unknown as ApiResult<{
-        needsSetup: boolean;
-      }>;
+      const statusResponse = await api.get<SetupStatus>('/auth/setup-status');
       if (statusResponse.data?.needsSetup) {
         setNeedsSetup(true);
         setLoading(false);
@@ -84,11 +68,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string, rememberMe = false) => {
     await withSuppressedAuthRedirect(async () => {
-      const response = (await api.post('/auth/login', {
+      const response = await api.post<SessionPayload>('/auth/login', {
         email,
         password,
         rememberMe,
-      })) as unknown as ApiResult<SessionPayload>;
+      });
       if (response.success) {
         setUser(response.data.user);
       } else {
@@ -115,10 +99,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const changePassword = async (currentPassword: string, newPassword: string) => {
     await withSuppressedAuthRedirect(async () => {
-      const response = (await api.post('/auth/change-password', {
+      const response = await api.post<void>('/auth/change-password', {
         currentPassword,
         newPassword,
-      })) as unknown as ApiResult<void>;
+      });
       if (!response.success) {
         throw new Error(response.error?.message || 'Failed to change password');
       }
@@ -126,11 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const setup = async (email: string, password: string) => {
-    const response = (await api.post('/auth/setup', {
+    const response = await api.post<SessionPayload>('/auth/setup', {
       email,
       password,
       confirmPassword: password,
-    })) as unknown as ApiResult<SessionPayload>;
+    });
     if (response.success) {
       setUser(response.data.user);
       setNeedsSetup(false);

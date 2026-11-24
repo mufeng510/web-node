@@ -1,3 +1,5 @@
+import type { ApiResult } from '@shared/envelope';
+
 export class AppError extends Error {
   constructor(
     public readonly code: string,
@@ -241,7 +243,7 @@ export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }
 
-export function getErrorResponse(error: unknown, requestId: string) {
+export function getErrorResponse(error: unknown, requestId: string): ApiResult<never> {
   if (isAppError(error)) {
     return {
       success: false,
