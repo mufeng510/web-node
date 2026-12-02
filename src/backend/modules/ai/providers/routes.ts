@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { createProviderSchema } from '@shared/schemas/providers';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -41,58 +42,41 @@ providerRoutes.get('/', async (c) => {
   });
 });
 
-providerRoutes.post(
-  '/',
-  zValidator(
-    'json',
-    z.object({
-      name: z.string().min(1).max(100),
-      type: z.enum(['openai', 'ollama', 'lm-studio', 'custom']),
-      baseUrl: z.string().url(),
-      apiKey: z.string().optional(),
-      chatModel: z.string().min(1),
-      embedModel: z.string().optional(),
-      rerankModel: z.string().optional(),
-      customHeaders: z.record(z.string()).optional(),
-      isDefault: z.boolean().default(false),
-    })
-  ),
-  async (c) => {
-    const data = c.req.valid('json');
-    const db = getDb();
+providerRoutes.post('/', zValidator('json', createProviderSchema), async (c) => {
+  const data = c.req.valid('json');
+  const db = getDb();
 
-    const existing = await db.query.providers.findFirst({ where: eq(providers.name, data.name) });
-    if (existing) throw new ValidationError('Provider with this name already exists');
+  const existing = await db.query.providers.findFirst({ where: eq(providers.name, data.name) });
+  if (existing) throw new ValidationError('Provider with this name already exists');
 
-    if (data.isDefault) {
-      await db.update(providers).set({ isDefault: false }).where(eq(providers.isDefault, true));
-    }
-
-    const providerId = createId();
-    await db.insert(providers).values({
-      id: providerId,
-      name: data.name,
-      type: data.type,
-      baseUrl: data.baseUrl,
-      apiKey: data.apiKey ? encrypt(data.apiKey) : null,
-      chatModel: data.chatModel,
-      embedModel: data.embedModel,
-      rerankModel: data.rerankModel,
-      customHeaders: data.customHeaders,
-      isDefault: data.isDefault,
-    });
-
-    auditLog({
-      userId: c.get('userId'),
-      action: 'ai.provider.create',
-      resourceType: 'provider',
-      resourceId: providerId,
-      metadata: { name: data.name, type: data.type },
-    });
-
-    return c.json({ success: true, data: { id: providerId } }, 201);
+  if (data.isDefault) {
+    await db.update(providers).set({ isDefault: false }).where(eq(providers.isDefault, true));
   }
-);
+
+  const providerId = createId();
+  await db.insert(providers).values({
+    id: providerId,
+    name: data.name,
+    type: data.type,
+    baseUrl: data.baseUrl,
+    apiKey: data.apiKey ? encrypt(data.apiKey) : null,
+    chatModel: data.chatModel,
+    embedModel: data.embedModel,
+    rerankModel: data.rerankModel,
+    customHeaders: data.customHeaders,
+    isDefault: data.isDefault,
+  });
+
+  auditLog({
+    userId: c.get('userId'),
+    action: 'ai.provider.create',
+    resourceType: 'provider',
+    resourceId: providerId,
+    metadata: { name: data.name, type: data.type },
+  });
+
+  return c.json({ success: true, data: { id: providerId } }, 201);
+});
 
 providerRoutes.get('/:id', async (c) => {
   const db = getDb();

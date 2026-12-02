@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { createConversationSchema, updateConversationSchema } from '@shared/schemas/conversations';
 import { and, asc, desc, eq, gt, lt, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -16,65 +17,53 @@ const chatRoutes = new Hono<Env>();
 
 chatRoutes.use('*', authMiddleware());
 
-chatRoutes.post(
-  '/conversations',
-  zValidator(
-    'json',
-    z.object({
-      libraryId: z.string().min(1),
-      title: z.string().max(255).optional(),
-      initialMessage: z.string().optional(),
-      currentNoteId: z.string().optional(),
-    })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const { libraryId, title, initialMessage, currentNoteId } = c.req.valid('json');
-    const db = getDb();
+chatRoutes.post('/conversations', zValidator('json', createConversationSchema), async (c) => {
+  const userId = c.get('userId');
+  const { libraryId, title, initialMessage, currentNoteId } = c.req.valid('json');
+  const db = getDb();
 
-    await checkLibraryAccess(userId, libraryId);
+  await checkLibraryAccess(userId, libraryId);
 
-    const conversationId = createId();
-    const convTitle = title || (initialMessage ? initialMessage.slice(0, 50) : 'New Conversation');
+  const conversationId = createId();
+  const convTitle = title || (initialMessage ? initialMessage.slice(0, 50) : 'New Conversation');
 
-    await db.insert(conversations).values({
-      id: conversationId,
-      libraryId,
-      userId,
-      title: convTitle,
-      currentNoteId,
+  await db.insert(conversations).values({
+    id: conversationId,
+    libraryId,
+    userId,
+    title: convTitle,
+    currentNoteId,
+  });
+
+  let firstMessageId: string | undefined;
+
+  if (initialMessage) {
+    firstMessageId = createId();
+    await db.insert(messages).values({
+      id: firstMessageId,
+      conversationId,
+      role: 'user',
+      content: initialMessage,
     });
-
-    let firstMessageId: string | undefined;
-
-    if (initialMessage) {
-      firstMessageId = createId();
-      await db.insert(messages).values({
-        id: firstMessageId,
-        conversationId,
-        role: 'user',
-        content: initialMessage,
-      });
-      await db
-        .update(conversations)
-        .set({ messageCount: 1 })
-        .where(eq(conversations.id, conversationId));
-    }
-
-    auditLog({
-      userId,
-      libraryId,
-      action: 'ai.chat.create',
-      resourceType: 'conversation',
-      resourceId: conversationId,
-    });
-
-    return c.json(
-      { success: true, data: { id: conversationId, title: convTitle, messageId: firstMessageId } },
-      201
-    );
+    await db
+      .update(conversations)
+      .set({ messageCount: 1 })
+      .where(eq(conversations.id, conversationId));
   }
-);
+
+  auditLog({
+    userId,
+    libraryId,
+    action: 'ai.chat.create',
+    resourceType: 'conversation',
+    resourceId: conversationId,
+  });
+
+  return c.json(
+    { success: true, data: { id: conversationId, title: convTitle, messageId: firstMessageId } },
+    201
+  );
+});
 
 chatRoutes.get(
   '/conversations',
@@ -144,38 +133,28 @@ chatRoutes.get('/conversations/:id', async (c) => {
   });
 });
 
-chatRoutes.patch(
-  '/conversations/:id',
-  zValidator(
-    'json',
-    z.object({
-      title: z.string().max(255).optional(),
-      currentNoteId: z.string().optional(),
-    })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const conversationId = c.req.param('id');
-    const { title, currentNoteId } = c.req.valid('json');
-    const db = getDb();
+chatRoutes.patch('/conversations/:id', zValidator('json', updateConversationSchema), async (c) => {
+  const userId = c.get('userId');
+  const conversationId = c.req.param('id');
+  const { title, currentNoteId } = c.req.valid('json');
+  const db = getDb();
 
-    const conversation = await db.query.conversations.findFirst({
-      where: and(eq(conversations.id, conversationId), eq(conversations.userId, userId)),
-    });
+  const conversation = await db.query.conversations.findFirst({
+    where: and(eq(conversations.id, conversationId), eq(conversations.userId, userId)),
+  });
 
-    if (!conversation) throw new NotFoundError('Conversation', conversationId);
+  if (!conversation) throw new NotFoundError('Conversation', conversationId);
 
-    await checkLibraryAccess(userId, conversation.libraryId);
+  await checkLibraryAccess(userId, conversation.libraryId);
 
-    const updates: Record<string, unknown> = { updatedAt: new Date() };
-    if (title) updates.title = title;
-    if (currentNoteId) updates.currentNoteId = currentNoteId;
+  const updates: Record<string, unknown> = { updatedAt: new Date() };
+  if (title) updates.title = title;
+  if (currentNoteId) updates.currentNoteId = currentNoteId;
 
-    await db.update(conversations).set(updates).where(eq(conversations.id, conversationId));
+  await db.update(conversations).set(updates).where(eq(conversations.id, conversationId));
 
-    return c.json({ success: true });
-  }
-);
+  return c.json({ success: true });
+});
 
 chatRoutes.delete('/conversations/:id', async (c) => {
   const userId = c.get('userId');

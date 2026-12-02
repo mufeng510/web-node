@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "ignore": ["dist", "node_modules", ".git", ".codegraph", "*.log", ".omo"]
+    "ignore": ["dist", "node_modules", ".git", ".codegraph", "*.log", ".omo", "openapi.json"]
   },
   "formatter": {
     "enabled": true,

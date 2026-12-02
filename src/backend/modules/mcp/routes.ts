@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { createMcpTokenSchema } from '@shared/schemas/mcp';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { type Context, Hono, type Next } from 'hono';
 import { z } from 'zod';
@@ -74,53 +75,37 @@ mcpRoutes.get(
   }
 );
 
-mcpRoutes.post(
-  '/tokens',
-  zValidator(
-    'json',
-    z.object({
-      name: z.string().min(1).max(100),
-      libraryId: z.string().min(1),
-      permissions: z.object({
-        read: z.boolean().default(true),
-        write: z.boolean().default(false),
-        git: z.boolean().default(false),
-      }),
-      expiresAt: z.string().datetime().optional(),
-    })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const { name, libraryId, permissions, expiresAt } = c.req.valid('json');
-    const db = getDb();
+mcpRoutes.post('/tokens', zValidator('json', createMcpTokenSchema), async (c) => {
+  const userId = c.get('userId');
+  const { name, libraryId, permissions, expiresAt } = c.req.valid('json');
+  const db = getDb();
 
-    const { library } = await checkLibraryAccess(userId, libraryId, 'admin');
+  const { library } = await checkLibraryAccess(userId, libraryId, 'admin');
 
-    const token = generateApiKey();
-    const tokenHash = hashSecret(token);
-    const tokenId = createId();
+  const token = generateApiKey();
+  const tokenHash = hashSecret(token);
+  const tokenId = createId();
 
-    await db.insert(mcpTokens).values({
-      id: tokenId,
-      name,
-      tokenHash,
-      libraryId,
-      permissions,
-      expiresAt: expiresAt ? new Date(expiresAt) : null,
-    });
+  await db.insert(mcpTokens).values({
+    id: tokenId,
+    name,
+    tokenHash,
+    libraryId,
+    permissions,
+    expiresAt: expiresAt ? new Date(expiresAt) : null,
+  });
 
-    auditLog({
-      userId,
-      libraryId,
-      action: 'mcp.token.create',
-      resourceType: 'mcp_token',
-      resourceId: tokenId,
-      metadata: { name, permissions },
-    });
+  auditLog({
+    userId,
+    libraryId,
+    action: 'mcp.token.create',
+    resourceType: 'mcp_token',
+    resourceId: tokenId,
+    metadata: { name, permissions },
+  });
 
-    return c.json({ success: true, data: { id: tokenId, token } }, 201);
-  }
-);
+  return c.json({ success: true, data: { id: tokenId, token } }, 201);
+});
 
 mcpRoutes.delete('/tokens/:id', async (c) => {
   const userId = c.get('userId');

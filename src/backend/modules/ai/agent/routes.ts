@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { createAgentTaskSchema } from '@shared/schemas/agent';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -15,77 +16,45 @@ const agentRoutes = new Hono<Env>();
 
 agentRoutes.use('*', authMiddleware());
 
-agentRoutes.post(
-  '/tasks',
-  zValidator(
-    'json',
-    z.object({
-      conversationId: z.string().min(1),
-      goal: z.string().min(1).max(5000),
-      libraryId: z.string().min(1),
-      providerId: z.string().min(1).optional(),
-      model: z.string().optional(),
-      parameters: z
-        .object({
-          temperature: z.number().min(0).max(2).optional(),
-          topP: z.number().min(0).max(1).optional(),
-          maxTokens: z.number().int().positive().optional(),
-        })
-        .optional(),
-      permissions: z
-        .object({
-          read: z.enum(['allow', 'ask', 'deny']).default('allow'),
-          search: z.enum(['allow', 'ask', 'deny']).default('allow'),
-          create: z.enum(['allow', 'ask', 'deny']).default('ask'),
-          edit: z.enum(['allow', 'ask', 'deny']).default('ask'),
-          delete: z.enum(['allow', 'ask', 'deny']).default('ask'),
-          gitCommit: z.enum(['allow', 'ask', 'deny']).default('ask'),
-          gitPush: z.enum(['allow', 'ask', 'deny']).default('ask'),
-          gitPull: z.enum(['allow', 'ask', 'deny']).default('ask'),
-        })
-        .optional(),
-    })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const {
-      conversationId,
-      goal,
-      libraryId,
-      providerId,
-      model,
-      parameters,
-      permissions: _permissions,
-    } = c.req.valid('json');
-    const db = getDb();
+agentRoutes.post('/tasks', zValidator('json', createAgentTaskSchema), async (c) => {
+  const userId = c.get('userId');
+  const {
+    conversationId,
+    goal,
+    libraryId,
+    providerId,
+    model,
+    parameters,
+    permissions: _permissions,
+  } = c.req.valid('json');
+  const db = getDb();
 
-    await checkLibraryAccess(userId, libraryId);
+  await checkLibraryAccess(userId, libraryId);
 
-    const taskId = createId();
-    await db.insert(tasks).values({
-      id: taskId,
-      conversationId,
-      userId,
-      libraryId,
-      goal,
-      providerId,
-      model,
-      parameters,
-      status: 'pending',
-    });
+  const taskId = createId();
+  await db.insert(tasks).values({
+    id: taskId,
+    conversationId,
+    userId,
+    libraryId,
+    goal,
+    providerId,
+    model,
+    parameters,
+    status: 'pending',
+  });
 
-    auditLog({
-      userId,
-      libraryId,
-      action: 'agent.task.start',
-      resourceType: 'task',
-      resourceId: taskId,
-      metadata: { goal: goal.slice(0, 100) },
-    });
+  auditLog({
+    userId,
+    libraryId,
+    action: 'agent.task.start',
+    resourceType: 'task',
+    resourceId: taskId,
+    metadata: { goal: goal.slice(0, 100) },
+  });
 
-    return c.json({ success: true, data: { id: taskId, status: 'pending' } }, 201);
-  }
-);
+  return c.json({ success: true, data: { id: taskId, status: 'pending' } }, 201);
+});
 
 agentRoutes.get(
   '/tasks',

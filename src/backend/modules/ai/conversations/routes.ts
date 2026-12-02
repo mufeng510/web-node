@@ -1,4 +1,5 @@
 import { zValidator } from '@hono/zod-validator';
+import { updateConversationSchema } from '@shared/schemas/conversations';
 import { and, desc, eq, gt } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -71,38 +72,28 @@ conversationRoutes.get('/:id', async (c) => {
   return c.json({ success: true, data: conversation });
 });
 
-conversationRoutes.patch(
-  '/:id',
-  zValidator(
-    'json',
-    z.object({
-      title: z.string().max(255).optional(),
-      currentNoteId: z.string().optional(),
-    })
-  ),
-  async (c) => {
-    const userId = c.get('userId');
-    const conversationId = c.req.param('id');
-    const { title, currentNoteId } = c.req.valid('json');
-    const db = getDb();
+conversationRoutes.patch('/:id', zValidator('json', updateConversationSchema), async (c) => {
+  const userId = c.get('userId');
+  const conversationId = c.req.param('id');
+  const { title, currentNoteId } = c.req.valid('json');
+  const db = getDb();
 
-    const conversation = await db.query.conversations.findFirst({
-      where: and(eq(conversations.id, conversationId), eq(conversations.userId, userId)),
-    });
+  const conversation = await db.query.conversations.findFirst({
+    where: and(eq(conversations.id, conversationId), eq(conversations.userId, userId)),
+  });
 
-    if (!conversation) throw new NotFoundError('Conversation', conversationId);
+  if (!conversation) throw new NotFoundError('Conversation', conversationId);
 
-    await checkLibraryAccess(userId, conversation.libraryId);
+  await checkLibraryAccess(userId, conversation.libraryId);
 
-    const updates: Record<string, unknown> = { updatedAt: new Date() };
-    if (title) updates.title = title;
-    if (currentNoteId) updates.currentNoteId = currentNoteId;
+  const updates: Record<string, unknown> = { updatedAt: new Date() };
+  if (title) updates.title = title;
+  if (currentNoteId) updates.currentNoteId = currentNoteId;
 
-    await db.update(conversations).set(updates).where(eq(conversations.id, conversationId));
+  await db.update(conversations).set(updates).where(eq(conversations.id, conversationId));
 
-    return c.json({ success: true });
-  }
-);
+  return c.json({ success: true });
+});
 
 conversationRoutes.delete('/:id', async (c) => {
   const userId = c.get('userId');
