@@ -24,7 +24,14 @@ export function Layout() {
   const params = useParams();
   const { user, logout } = useAuth();
   const { t } = useTranslation();
-  const { libraries, currentLibrary, setCurrentLibrary, loading: libLoading } = useLibraries();
+  const {
+    libraries,
+    currentLibrary,
+    currentLibraryId,
+    setCurrentLibrary,
+    setCurrentLibraryId,
+    loading: libLoading,
+  } = useLibraries();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const sidebar = useSidebarSize();
@@ -81,20 +88,19 @@ export function Layout() {
     return items;
   }, [location.pathname, params.libraryId, params['*'], libraries, currentLibrary?.name]);
 
+  // route -> context single-direction sync (rule D + B); single write point is LibraryProvider.
   useEffect(() => {
-    if (currentLibrary && libraries.length > 0) {
-      const found = libraries.find((l) => l.id === currentLibrary.id);
-      if (!found) {
-        setCurrentLibrary(libraries[0] ?? null);
-      }
+    const libraryId = params.libraryId;
+    if (!libraryId) return;
+    if (libraryId !== currentLibraryId && libraries.some((l) => l.id === libraryId)) {
+      setCurrentLibraryId(libraryId);
     }
-  }, [libraries, currentLibrary, setCurrentLibrary]);
+  }, [params.libraryId, libraries, currentLibraryId, setCurrentLibraryId]);
 
   const handleLibraryChange = (libraryId: string) => {
     const lib = libraries.find((l) => l.id === libraryId);
     if (lib) {
       setCurrentLibrary(lib);
-      localStorage.setItem('currentLibraryId', libraryId);
     }
     setMobileMenuOpen(false);
   };
