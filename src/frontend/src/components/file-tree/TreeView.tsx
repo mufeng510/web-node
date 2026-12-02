@@ -1,11 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, FolderX } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeleteFile } from '../../hooks/useDeleteFile';
 import { useTranslation } from '../../hooks/useTranslation';
-import { notifyFileDeleted } from '../../lib/fileEvents';
-import { encodePath } from '../../lib/path';
 import { cn } from '../../lib/utils';
-import { api } from '../../services/api';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { EmptyState } from '../ui/EmptyState';
@@ -65,15 +62,15 @@ export function TreeView({
   onDeleted,
 }: TreeViewProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TreeNode | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const activePathRef = useRef<string | null>(null);
 
   const visibleNodes = useMemo(() => flattenVisible(nodes, expanded), [nodes, expanded]);
   const activePath = focusedPath ?? selectedPath ?? visibleNodes[0]?.relativePath ?? null;
+  activePathRef.current = activePath;
 
   const toggle = useCallback(
     (node: TreeNode) => {
@@ -94,22 +91,33 @@ export function TreeView({
     });
   }, []);
 
+  // 焦点归位：把焦点还给删除前的那一行（删除后该行可能已消失，回退到 activePath）。
+  const restoreFocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      const path = activePathRef.current;
+      if (!path) return;
+      containerRef.current
+        ?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
+        ?.focus();
+    });
+  }, []);
+
+  const { deleteFile, isDeleting, canClose, reset } = useDeleteFile(libraryId, { restoreFocus });
+
   const closeDelete = useCallback(() => {
+    if (!canClose) return; // 删除中禁止关闭
     setPendingDelete(null);
     setDeleteError(null);
-  }, []);
+    reset();
+  }, [canClose, reset]);
 
   const confirmDelete = useCallback(async () => {
     if (!pendingDelete || !libraryId) return;
-    setDeleting(true);
     setDeleteError(null);
     try {
-      await api.delete(`/files/${libraryId}/${encodePath(pendingDelete.relativePath)}`);
-      await queryClient.invalidateQueries({ queryKey: ['file-tree', libraryId] });
+      // useDeleteFile: DELETE + invalidate + notifyFileDeleted(editor, sync).
+      await deleteFile(pendingDelete.relativePath);
       const deleted = pendingDelete;
-      // Tell the editor before navigating: otherwise its cleanup would flush
-      // unsaved content to the old path and recreate the file via POST fallback.
-      notifyFileDeleted(libraryId, deleted.relativePath);
       closeDelete();
       onDeleted?.(deleted);
     } catch (error) {
@@ -118,10 +126,8 @@ export function TreeView({
           ? error.message
           : t('components.fileTree.errorDeleteFailed')
       );
-    } finally {
-      setDeleting(false);
     }
-  }, [pendingDelete, libraryId, queryClient, closeDelete, onDeleted, t]);
+  }, [pendingDelete, libraryId, deleteFile, closeDelete, onDeleted, t]);
 
   // Opening a file from elsewhere (deep link, search result, history) must reveal
   // it: expand every ancestor, then bring it into view.
@@ -290,7 +296,7 @@ export function TreeView({
         // Don't let Escape or the overlay dismiss an in-flight deletion: the
         // request keeps running and would navigate with no visible feedback.
         onOpenChange={(open) => {
-          if (!open && !deleting) closeDelete();
+          if (!open && !isDeleting) closeDelete();
         }}
       >
         <Dialog.Content size="sm" data-confirm-dialog="true">
@@ -306,16 +312,16 @@ export function TreeView({
             </p>
           )}
           <Dialog.Footer>
-            <Button variant="secondary" size="sm" onClick={closeDelete} disabled={deleting}>
+            <Button variant="secondary" size="sm" onClick={closeDelete} disabled={!canClose}>
               {t('common.cancel')}
             </Button>
             <Button
               variant="destructive"
               size="sm"
               onClick={() => void confirmDelete()}
-              loading={deleting}
+              loading={isDeleting}
             >
-              {deleting ? t('components.fileTree.deleting') : t('common.delete')}
+              {isDeleting ? t('components.fileTree.deleting') : t('common.delete')}
             </Button>
           </Dialog.Footer>
         </Dialog.Content>
