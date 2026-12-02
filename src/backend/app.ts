@@ -38,6 +38,32 @@ export function createApp() {
   const env = getEnv();
   const app = new Hono<Env>();
 
+  app.use('*', async (c, next) => {
+    await next();
+    // Minimal hardening CSP + companion headers. `script-src 'self'` (no inline
+    // scripts — theme-init is externalized); NOT `require-trusted-types-for`
+    // because `applyHeadingIds` uses innerHTML + React renders strings.
+    c.header(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' data: blob: https:",
+        "font-src 'self' data:",
+        "connect-src 'self'",
+        "worker-src 'self' blob:",
+      ].join('; ')
+    );
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  });
   app.use('*', logger());
   app.use('*', async (c: Context, next: Next) => {
     const requestId = c.req.header('x-request-id') || createId();

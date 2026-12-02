@@ -7,7 +7,16 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "ignore": ["dist", "node_modules", ".git", ".codegraph", "*.log", ".omo", "openapi.json"]
+    "ignore": [
+      "dist",
+      "node_modules",
+      ".git",
+      ".codegraph",
+      "*.log",
+      ".omo",
+      "openapi.json",
+      "src/frontend/public"
+    ]
   },
   "formatter": {
     "enabled": true,

@@ -13,7 +13,6 @@ import {
   Save,
   Strikethrough,
 } from 'lucide-react';
-import { marked } from 'marked';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { NoteRail } from '../components/editor/NoteRail';
@@ -37,8 +36,9 @@ import { ToolbarButton } from '../components/ui/ToolbarButton';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useTranslation } from '../hooks/useTranslation';
 import { onFileDeleted } from '../lib/fileEvents';
-import { applyHeadingIds, outlineOf } from '../lib/markdownOutline';
+import { outlineOf } from '../lib/markdownOutline';
 import { encodePath } from '../lib/path';
+import { renderMarkdown } from '../lib/renderMarkdown';
 import { cn } from '../lib/utils';
 import { routes } from '../routes';
 import { api } from '../services/api';
@@ -395,10 +395,7 @@ export function Editor() {
   };
 
   const outline = useMemo(() => outlineOf(content), [content]);
-  const renderedHtml = useMemo(
-    () => applyHeadingIds(marked.parse(content) as string, outlineOf(content)),
-    [content]
-  );
+  const renderedHtml = useMemo(() => renderMarkdown(content), [content]);
   const editing = view !== 'preview';
 
   const railNode = useMemo(

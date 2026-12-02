@@ -18,6 +18,9 @@ export default defineConfig({
         if (existsSync(publicDir)) {
           mkdirSync(distDir, { recursive: true });
           copyFileSync(path.join(publicDir, 'manifest.json'), path.join(distDir, 'manifest.json'));
+          // Copy static JS explicitly: `script-src 'self'` CSP + nosniff needs a real file.
+          const themeInit = path.join(publicDir, 'theme-init.js');
+          if (existsSync(themeInit)) copyFileSync(themeInit, path.join(distDir, 'theme-init.js'));
         }
         // Vite preserves the input path structure, so index.html ends up at
         // dist/public/src/frontend/index.html. The Hono SPA fallback expects
