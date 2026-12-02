@@ -2,7 +2,6 @@ export const APP_CONSTANTS = {
   NAME: 'Web Note',
   VERSION: '0.1.0',
   API_PREFIX: '/api/v1',
-  WS_PATH: '/events',
 
   DATA_ROOT_NAME: 'data',
   APP_DATA_ROOT_NAME: 'app-data',

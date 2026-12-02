@@ -800,3 +800,22 @@ bun run test:e2e      # playwright（需先起服务 + 隔离数据目录）
 `ai/`、`command-palette/`、`confirm/`、`diagnostics/`、`file-tree/`、`git/`、`library/`、`search/`、`settings/`、`trash/`
 
 这批空目录说明"组件化"曾被规划但从未执行：文件树、库切换器、命令面板三块**本该独立**的逻辑至今内联在 `LeftSidebar.tsx`（237 行）和 `TopBar.tsx`（253 行）里 —— 这正是 P0-2 / P0-4 难以根治的结构原因。本方案 B1/B2 的拆分方向与原规划一致。
+---
+
+## 已实施清单（as-built，2026-12-02 第五阶段核对）
+
+> 本节是实施后的对账清单，不改动上文提案。原状态行（B0–B3 已实施、B4 部分实施）仍成立。
+
+**外壳 / 导航已落地**：
+- 两段顶栏 + 三栏布局；`navConfig.tsx` 单一导航清单（`SETTINGS_MENU_GROUPS`）；移动端 active 态；库切换器 + PageContextBar。
+- **`currentLibraryId` 单一所有者**（第 5 阶段第 3 步，ADR-005-3）：`LibraryProvider` + `lib/preferences.ts`；**去 `Layout` 双写 + 去重复 fallback**；route→context 单向同步；key `'currentLibraryId'` 不变；取代了原"状态 4 个真相源互不同步"（病因 C）。
+- **`currentLibrary` 派生自 `['libraries']` React Query**，非 query、非 context 自存；`useLibraries`→React Query（ADR-005-3）。
+- **`Layout` fallback effect 已删**；`handleLibraryChange` 只 `setCurrentLibrary`、**不 `navigate`**（仅 route→context）。
+- 文件树键盘 WAI-ARIA + `focusNode`；**`useDeleteFile` hook + 焦点归位**（第 5 阶段第 4 步，ADR-005-3/4 关联；TreeView 纯展示）。
+- **navConfig `users`/`audit` 旧重定向已修、核对通过**：`settingsUrl('users')→/settings?tab=users`、`settingsUrl('audit')→/settings?tab=audit`；`App.tsx` `/users`→`/settings?tab=users`、`/audit`→`/settings?tab=audit`（`replace`）；`settingsUrl`=`${routes.settings}?tab=${tab}`。无残留 `to="/users"`/`to="/audit"`。
+- `min-h-0` 滚动归属、`PAGE_MAX_W` 阅读宽度等布局令牌接线。
+
+**未完成 / 留后续（不夸大）**：
+- **病因 C "状态 4 真相源" 未完全归零**：第 5 阶段第 3 步把 `currentLibraryId` 收口 + 通知/诊断迁 Query，但**部分页面**仍有局部 `useState` 服务端缓存（`as unknown as`）；完整 React Query 化留后续（ADR-005-3 诚实边界）。
+- `handleLibraryChange`→`navigate`（context→route 反向）仅 route→context 单向，后续可选。
+- B4 仍部分实施（以上文标注为准）。
