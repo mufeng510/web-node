@@ -6,6 +6,7 @@ import type { Session } from '../db/schema/sessions.js';
 import { sessions } from '../db/schema/sessions.js';
 import type { User } from '../db/schema/users.js';
 import { generateSecureToken, hashSecret } from '../utils/crypto.js';
+import { createId } from '../utils/id.js';
 
 /** Secure flag follows the actual request scheme, not NODE_ENV. */
 export function cookieSecureAttr(c: Context): string {
@@ -116,10 +117,4 @@ export function extractTokenFromCookie(
     }
   }
   return null;
-}
-
-function createId(): string {
-  const timestamp = Date.now().toString(36);
-  const random = Math.random().toString(36).substring(2, 8);
-  return `${timestamp}${random}`;
 }

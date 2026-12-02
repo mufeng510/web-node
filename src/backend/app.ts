@@ -32,6 +32,7 @@ import settingsRoutes from './modules/settings/routes.js';
 import taskRoutes from './modules/tasks/routes.js';
 import userRoutes from './modules/users/routes.js';
 import webhookRoutes from './modules/webhooks/routes.js';
+import { createId } from './utils/id.js';
 
 export function createApp() {
   const env = getEnv();
@@ -117,10 +118,4 @@ export function createApp() {
   }
 
   return app;
-}
-
-function createId(): string {
-  const timestamp = Date.now().toString(36);
-  const random = Math.random().toString(36).substring(2, 8);
-  return `${timestamp}${random}`;
 }

@@ -428,27 +428,6 @@ libraryRoutes.post('/:id/scan', async (c) => {
   return c.json({ success: true, data: { tree, totalFiles: countFiles(tree) } });
 });
 
-libraryRoutes.get('/:id/tree', async (c) => {
-  const userId = c.get('userId');
-  const libraryId = c.req.param('id');
-  const showHidden = c.req.query('hidden') === 'true';
-  const showObsidian = c.req.query('obsidian') === 'true';
-  const showGit = c.req.query('git') === 'true';
-  const maxDepth = Number.parseInt(c.req.query('depth') || '10');
-
-  const { library } = await checkLibraryAccess(userId, libraryId);
-  const config = await readLibraryConfig(library.path);
-
-  const tree = await scanLibraryTree(library.path, {
-    showHidden: showHidden || config?.visibility?.showHiddenFiles,
-    showObsidian: showObsidian || config?.visibility?.showObsidianDir,
-    showGit: showGit || config?.visibility?.showGitDir,
-    maxDepth,
-  });
-
-  return c.json({ success: true, data: { tree } });
-});
-
 libraryRoutes.get('/:id/stats', async (c) => {
   const userId = c.get('userId');
   const libraryId = c.req.param('id');

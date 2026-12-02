@@ -7,6 +7,7 @@ import { auditLog } from '../../../middleware/audit.js';
 import { authMiddleware } from '../../../middleware/auth.middleware.js';
 import type { Env } from '../../../middleware/env.js';
 import { NotFoundError } from '../../../utils/errors.js';
+import { createId } from '../../../utils/id.js';
 import { checkLibraryAccess } from '../../libraries/access.js';
 
 const indexRoutes = new Hono<Env>();
@@ -93,11 +94,5 @@ indexRoutes.post('/:libraryId/resume', async (c) => {
 
   return c.json({ success: true });
 });
-
-function createId(): string {
-  const timestamp = Date.now().toString(36);
-  const random = Math.random().toString(36).substring(2, 8);
-  return `${timestamp}${random}`;
-}
 
 export default indexRoutes;

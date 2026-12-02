@@ -14,7 +14,6 @@ export default defineConfig({
       'bun:sqlite': path.resolve(__dirname, './tests/mocks/bun-sqlite.ts'),
       '@': path.resolve(__dirname, './src'),
       '@backend': path.resolve(__dirname, './src/backend'),
-      '@frontend': path.resolve(__dirname, './src/frontend'),
       '@shared': path.resolve(__dirname, './src/shared'),
     },
     extensions: ['.ts', '.tsx', '.js', '.jsx', '.json'],

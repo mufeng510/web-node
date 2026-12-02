@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'drizzle-kit';
-import { getEnv } from './src/backend/utils/env.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,7 +10,7 @@ export default defineConfig({
   out: './src/backend/db/migrations',
   dialect: 'sqlite',
   dbCredentials: {
-    url: getEnv('DATABASE_URL') || 'file:./app-data/webnote.db',
+    url: process.env.DATABASE_URL || 'file:./app-data/webnote.db',
   },
   verbose: true,
   strict: true,
