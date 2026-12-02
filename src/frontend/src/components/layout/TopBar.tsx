@@ -1,8 +1,10 @@
+import { unwrap } from '@shared/envelope';
+import { useQuery } from '@tanstack/react-query';
 import { Bell, FilePlus, Menu, Moon, NotebookPen, Search, Sun } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTheme } from '../../hooks/useTheme';
 import { useTranslation } from '../../hooks/useTranslation';
+import { type NotificationPage, notificationKeys } from '../../lib/notificationKeys';
 import { routes } from '../../routes';
 import { api } from '../../services/api';
 import { Breadcrumb, type BreadcrumbItem } from '../ui/Breadcrumb';
@@ -31,30 +33,21 @@ export function TopBar({
 }: TopBarProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [unreadCount, setUnreadCount] = useState(0);
   const { isDark, setTheme } = useTheme();
 
-  useEffect(() => {
-    let cancelled = false;
-    const fetchUnread = async () => {
-      try {
-        const res = (await api.get('/notifications', {
+  // server data -> React Query; `refetchInterval` replaces manual setInterval;
+  // shared `['notifications',...]` cache + `notificationKeys` (rule A).
+  const { data: unreadCount = 0 } = useQuery({
+    queryKey: notificationKeys.unread(),
+    queryFn: async () =>
+      unwrap(
+        await api.get<NotificationPage>('/notifications', {
           params: { limit: '1', unreadOnly: true },
-        })) as unknown as { success: boolean; data: { items: unknown[]; hasMore: boolean } };
-        if (!cancelled && res.success) {
-          setUnreadCount(res.data.hasMore ? 2 : res.data.items.length > 0 ? 1 : 0);
-        }
-      } catch {
-        // notifications unavailable: hide badge
-      }
-    };
-    fetchUnread();
-    const timer = setInterval(fetchUnread, 60000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
+        })
+      ),
+    refetchInterval: 60000,
+    select: (page) => (page.hasMore ? 2 : page.items.length > 0 ? 1 : 0),
+  });
 
   return (
     <header className="h-[var(--topbar-h)] bg-bg/80 backdrop-blur-sm border-b border-border flex items-center gap-3 px-4 lg:px-6">

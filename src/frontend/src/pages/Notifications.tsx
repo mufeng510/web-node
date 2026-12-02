@@ -1,5 +1,7 @@
+import { unwrap } from '@shared/envelope';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellOff, CheckCheck } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { ContentShell } from '../components/ui/ContentShell';
@@ -9,68 +11,50 @@ import { ScrollArea } from '../components/ui/ScrollArea';
 import { Spinner } from '../components/ui/Spinner';
 import { Tabs } from '../components/ui/Tabs';
 import { useTranslation } from '../hooks/useTranslation';
+import {
+  type NotificationFilter,
+  type NotificationPage,
+  notificationKeys,
+} from '../lib/notificationKeys';
 import { api } from '../services/api';
 import { formatDistanceToNow } from '../utils/format';
 
-interface NotificationItem {
-  id: string;
-  type: string;
-  title: string;
-  message?: string | null;
-  read: boolean;
-  createdAt: string;
-}
-
-type Filter = 'all' | 'unread';
+type Filter = NotificationFilter;
 
 export function Notifications() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<Filter>('all');
-  const [items, setItems] = useState<NotificationItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(false);
 
-  const fetchNotifications = useCallback(async (f: Filter) => {
-    setLoading(true);
-    try {
-      const res = (await api.get('/notifications', {
-        params: { limit: 50, unreadOnly: f === 'unread' },
-      })) as unknown as { success: boolean; data: { items: NotificationItem[] } };
-      if (res.success) setItems(res.data.items);
-    } catch (error) {
-      console.error('Failed to load notifications:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  // server data -> React Query; `filter` selects a distinct query key.
+  const { data, isLoading: loading } = useQuery({
+    queryKey: notificationKeys.list(filter, 50),
+    queryFn: async () =>
+      unwrap(
+        await api.get<NotificationPage>('/notifications', {
+          params: { limit: 50, unreadOnly: filter === 'unread' },
+        })
+      ),
+  });
 
-  useEffect(() => {
-    fetchNotifications(filter);
-  }, [fetchNotifications, filter]);
+  const items = data?.items ?? [];
 
-  const handleMarkRead = async (id: string) => {
-    setActing(true);
-    try {
-      await api.post(`/notifications/${id}/read`);
-      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    } catch (error) {
-      console.error('Failed to mark notification as read:', error);
-    } finally {
-      setActing(false);
-    }
-  };
+  const invalidateNotifications = () =>
+    queryClient.invalidateQueries({ queryKey: notificationKeys.all });
 
-  const handleReadAll = async () => {
-    setActing(true);
-    try {
-      await api.post('/notifications/read-all');
-      setItems((prev) => prev.map((n) => ({ ...n, read: true })));
-    } catch (error) {
-      console.error('Failed to mark all as read:', error);
-    } finally {
-      setActing(false);
-    }
-  };
+  const markRead = useMutation({
+    mutationFn: async (id: string) => unwrap(await api.post(`/notifications/${id}/read`)),
+    onSuccess: invalidateNotifications,
+  });
+
+  const markAllRead = useMutation({
+    mutationFn: async () => unwrap(await api.post('/notifications/read-all')),
+    onSuccess: invalidateNotifications,
+  });
+
+  const acting = markRead.isPending || markAllRead.isPending;
+  const handleMarkRead = (id: string) => markRead.mutate(id);
+  const handleReadAll = () => markAllRead.mutate();
 
   const unreadCount = items.filter((n) => !n.read).length;
 

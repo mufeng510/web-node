@@ -1,3 +1,5 @@
+import { unwrap } from '@shared/envelope';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   BrainCircuit,
@@ -48,9 +50,6 @@ export default function DiagnosticsSection() {
   const { t } = useTranslation();
   const { currentLibrary } = useLibraries();
   const navigate = useNavigate();
-  const [health, setHealth] = useState<HealthCheck | null>(null);
-  const [status, setStatus] = useState<StatusData | null>(null);
-  const [loading, setLoading] = useState(true);
   const [exportData, setExportData] = useState<unknown>(null);
   const [showExport, setShowExport] = useState(false);
   const [gitInfo, setGitInfo] = useState<{
@@ -72,31 +71,28 @@ export default function DiagnosticsSection() {
   >(null);
   const [migrations, setMigrations] = useState<unknown[] | null>(null);
 
-  const fetchHealth = async () => {
-    try {
-      const [healthRes, statusRes] = (await Promise.all([
-        api.get('/diagnostics/health'),
-        api.get('/diagnostics/status'),
-      ])) as unknown as [
-        { success: boolean; data: HealthCheck },
-        { success: boolean; data: StatusData },
-      ];
-      if (healthRes.success) setHealth(healthRes.data);
-      if (statusRes.success) setStatus(statusRes.data);
-    } catch (error) {
-      console.error('Failed to fetch diagnostics:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // server data -> React Query; health + status share the `['diagnostics',...]`
+  // namespace; 30s `refetchInterval` replaces manual `setInterval`; typed, no `as unknown as`.
+  const queryClient = useQueryClient();
+  const healthQuery = useQuery({
+    queryKey: ['diagnostics', 'health'],
+    queryFn: async () => unwrap(await api.get<HealthCheck>('/diagnostics/health')),
+    refetchInterval: 30000,
+  });
+  const statusQuery = useQuery({
+    queryKey: ['diagnostics', 'status'],
+    queryFn: async () => unwrap(await api.get<StatusData>('/diagnostics/status')),
+    refetchInterval: 30000,
+  });
+
+  const health = healthQuery.data ?? null;
+  const status = statusQuery.data ?? null;
+  const loading = healthQuery.isLoading || statusQuery.isLoading;
 
   const fetchExport = async () => {
     try {
-      const res = (await api.get('/diagnostics/export')) as unknown as {
-        success: boolean;
-        data: unknown;
-      };
-      if (res.success) setExportData(res.data);
+      const data = unwrap(await api.get<unknown>('/diagnostics/export'));
+      setExportData(data);
     } catch (error) {
       console.error('Failed to export diagnostics:', error);
     }
@@ -109,13 +105,12 @@ export default function DiagnosticsSection() {
     setGitNotice('');
     if (libraryId) {
       try {
-        const [statusRes, configRes] = (await Promise.all([
-          api.get(`/git/${libraryId}/status`),
-          api.get(`/git/${libraryId}/config`),
-        ])) as unknown as [
-          { success: boolean; data: { status: { current: string | null; files: unknown[] } } },
-          { success: boolean; data: { remoteUrl: string } },
-        ];
+        const [statusRes, configRes] = await Promise.all([
+          api.get<{ status: { current: string | null; files: unknown[] } }>(
+            `/git/${libraryId}/status`
+          ),
+          api.get<{ remoteUrl: string }>(`/git/${libraryId}/config`),
+        ]);
         if (statusRes.success) {
           const files = statusRes.data.status.files || [];
           setGitInfo({
@@ -132,10 +127,7 @@ export default function DiagnosticsSection() {
       setGitMessage(t('sections.diagnostics.msgSelectLibrary'));
     }
     try {
-      const res = (await api.get('/ai/providers')) as unknown as {
-        success: boolean;
-        data: { id: string; name: string; type: string }[];
-      };
+      const res = await api.get<{ id: string; name: string; type: string }[]>('/ai/providers');
       if (res.success) setProviders(res.data);
     } catch (error) {
       console.error('Failed to fetch AI providers:', error);
@@ -143,34 +135,26 @@ export default function DiagnosticsSection() {
   };
 
   const handleRefresh = () => {
-    setLoading(true);
-    fetchHealth();
+    queryClient.invalidateQueries({ queryKey: ['diagnostics'] });
     fetchIntegrations(currentLibrary?.id);
   };
 
   useEffect(() => {
-    fetchHealth();
     fetchIntegrations(currentLibrary?.id);
     fetchOps();
-    const interval = setInterval(fetchHealth, 30000);
-    return () => clearInterval(interval);
   }, [currentLibrary?.id]);
 
   const fetchOps = async () => {
     try {
-      const res = (await api.get('/backup', { params: { limit: '5' } })) as unknown as {
-        success: boolean;
-        data: { items: { id: string; size: number; createdAt: string; status: string }[] };
-      };
+      const res = await api.get<{
+        items: { id: string; size: number; createdAt: string; status: string }[];
+      }>('/backup', { params: { limit: '5' } });
       if (res.success) setBackups(res.data.items);
     } catch (error) {
       console.error('Failed to load backups:', error);
     }
     try {
-      const res = (await api.get('/migration/status')) as unknown as {
-        success: boolean;
-        data: { migrations: unknown[] };
-      };
+      const res = await api.get<{ migrations: unknown[] }>('/migration/status');
       if (res.success) setMigrations(res.data.migrations);
     } catch (error) {
       console.error('Failed to load migration status:', error);
@@ -182,10 +166,7 @@ export default function DiagnosticsSection() {
     setGitBusy(true);
     setGitNotice('');
     try {
-      const res = (await api.post(`/git/${currentLibrary.id}/${op}`, body)) as unknown as {
-        success: boolean;
-        error?: { message?: string };
-      };
+      const res = await api.post<unknown>(`/git/${currentLibrary.id}/${op}`, body);
       if (res.success) {
         setGitNotice(
           op === 'commit'
