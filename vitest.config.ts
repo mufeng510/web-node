@@ -27,6 +27,14 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
+      // Ratchet gate: just below the current baseline (2026-12-02: stmts/lines 23.2,
+      // branches 66.1, funcs 43.2). Raise as coverage improves; never lower silently.
+      thresholds: {
+        statements: 22,
+        branches: 62,
+        functions: 41,
+        lines: 22,
+      },
       exclude: [
         'node_modules/',
         'dist/',
