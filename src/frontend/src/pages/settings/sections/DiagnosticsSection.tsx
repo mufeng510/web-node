@@ -1,5 +1,5 @@
 import { unwrap } from '@shared/envelope';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   BrainCircuit,
@@ -10,7 +10,7 @@ import {
   Server,
   Settings2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -50,30 +50,16 @@ export default function DiagnosticsSection() {
   const { t } = useTranslation();
   const { currentLibrary } = useLibraries();
   const navigate = useNavigate();
-  const [exportData, setExportData] = useState<unknown>(null);
+  const queryClient = useQueryClient();
+  const libraryId = currentLibrary?.id;
+
+  // ---- local UI-only state (not server data) ----
   const [showExport, setShowExport] = useState(false);
-  const [gitInfo, setGitInfo] = useState<{
-    branch: string;
-    clean: boolean;
-    changed: number;
-    remote?: string | null;
-  } | null>(null);
-  const [gitMessage, setGitMessage] = useState<string | null>(null);
-  const [providers, setProviders] = useState<{ id: string; name: string; type: string }[] | null>(
-    null
-  );
-  const [gitBusy, setGitBusy] = useState(false);
   const [gitNotice, setGitNotice] = useState('');
   const [showCommit, setShowCommit] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
-  const [backups, setBackups] = useState<
-    { id: string; size: number; createdAt: string; status: string }[] | null
-  >(null);
-  const [migrations, setMigrations] = useState<unknown[] | null>(null);
 
-  // server data -> React Query; health + status share the `['diagnostics',...]`
-  // namespace; 30s `refetchInterval` replaces manual `setInterval`; typed, no `as unknown as`.
-  const queryClient = useQueryClient();
+  // ---- server data -> React Query, all under ['diagnostics',...] (rule A) ----
   const healthQuery = useQuery({
     queryKey: ['diagnostics', 'health'],
     queryFn: async () => unwrap(await api.get<HealthCheck>('/diagnostics/health')),
@@ -84,112 +70,116 @@ export default function DiagnosticsSection() {
     queryFn: async () => unwrap(await api.get<StatusData>('/diagnostics/status')),
     refetchInterval: 30000,
   });
+  const gitStatusQuery = useQuery({
+    queryKey: ['diagnostics', 'git', libraryId, 'status'],
+    queryFn: async () =>
+      unwrap(
+        await api.get<{ status: { current: string | null; files: unknown[] } }>(
+          `/git/${libraryId}/status`
+        )
+      ),
+    enabled: Boolean(libraryId),
+    retry: false,
+  });
+  const gitConfigQuery = useQuery({
+    queryKey: ['diagnostics', 'git', libraryId, 'config'],
+    queryFn: async () => unwrap(await api.get<{ remoteUrl: string }>(`/git/${libraryId}/config`)),
+    enabled: Boolean(libraryId),
+    retry: false,
+  });
+  const providersQuery = useQuery({
+    queryKey: ['diagnostics', 'providers'],
+    queryFn: async () =>
+      unwrap(await api.get<{ id: string; name: string; type: string }[]>('/ai/providers')),
+  });
+  const backupsQuery = useQuery({
+    queryKey: ['diagnostics', 'backups'],
+    queryFn: async () =>
+      unwrap(
+        await api.get<{ items: { id: string; size: number; createdAt: string; status: string }[] }>(
+          '/backup',
+          { params: { limit: '5' } }
+        )
+      ),
+  });
+  const migrationsQuery = useQuery({
+    queryKey: ['diagnostics', 'migrations'],
+    queryFn: async () => unwrap(await api.get<{ migrations: unknown[] }>('/migration/status')),
+  });
+  // Manual, non-polling export: stays disabled until explicitly triggered (unchanged wiring).
+  const exportQuery = useQuery({
+    queryKey: ['diagnostics', 'export'],
+    queryFn: async () => unwrap(await api.get<unknown>('/diagnostics/export')),
+    enabled: false,
+  });
+  const [exportData, setExportData] = useState<unknown>(null);
 
   const health = healthQuery.data ?? null;
   const status = statusQuery.data ?? null;
   const loading = healthQuery.isLoading || statusQuery.isLoading;
+  const providers = providersQuery.data ?? null;
+  const backups = backupsQuery.data?.items ?? null;
+  const migrations = migrationsQuery.data?.migrations ?? null;
 
-  const fetchExport = async () => {
-    try {
-      const data = unwrap(await api.get<unknown>('/diagnostics/export'));
-      setExportData(data);
-    } catch (error) {
-      console.error('Failed to export diagnostics:', error);
-    }
-  };
-
-  const fetchIntegrations = async (libraryId?: string) => {
-    setGitInfo(null);
-    setGitMessage(null);
-    setProviders(null);
-    setGitNotice('');
-    if (libraryId) {
-      try {
-        const [statusRes, configRes] = await Promise.all([
-          api.get<{ status: { current: string | null; files: unknown[] } }>(
-            `/git/${libraryId}/status`
-          ),
-          api.get<{ remoteUrl: string }>(`/git/${libraryId}/config`),
-        ]);
-        if (statusRes.success) {
-          const files = statusRes.data.status.files || [];
-          setGitInfo({
-            branch: statusRes.data.status.current || 'detached',
-            clean: files.length === 0,
-            changed: files.length,
-            remote: configRes.success && configRes.data.remoteUrl ? configRes.data.remoteUrl : null,
-          });
+  // Derived from keyed queries; `enabled` + `retry:false` keeps the original
+  // "select a library" / "not a git repo" messaging.
+  const gitInfo =
+    libraryId && gitStatusQuery.data
+      ? {
+          branch: gitStatusQuery.data.status.current || 'detached',
+          clean: (gitStatusQuery.data.status.files ?? []).length === 0,
+          changed: (gitStatusQuery.data.status.files ?? []).length,
+          remote: gitConfigQuery.data?.remoteUrl || null,
         }
-      } catch {
-        setGitMessage(t('sections.diagnostics.msgNotRepo'));
-      }
-    } else {
-      setGitMessage(t('sections.diagnostics.msgSelectLibrary'));
-    }
-    try {
-      const res = await api.get<{ id: string; name: string; type: string }[]>('/ai/providers');
-      if (res.success) setProviders(res.data);
-    } catch (error) {
-      console.error('Failed to fetch AI providers:', error);
-    }
-  };
+      : null;
+  const gitMessage = !libraryId
+    ? t('sections.diagnostics.msgSelectLibrary')
+    : gitStatusQuery.isError
+      ? t('sections.diagnostics.msgNotRepo')
+      : null;
 
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ['diagnostics'] });
-    fetchIntegrations(currentLibrary?.id);
   };
 
-  useEffect(() => {
-    fetchIntegrations(currentLibrary?.id);
-    fetchOps();
-  }, [currentLibrary?.id]);
-
-  const fetchOps = async () => {
-    try {
-      const res = await api.get<{
-        items: { id: string; size: number; createdAt: string; status: string }[];
-      }>('/backup', { params: { limit: '5' } });
-      if (res.success) setBackups(res.data.items);
-    } catch (error) {
-      console.error('Failed to load backups:', error);
-    }
-    try {
-      const res = await api.get<{ migrations: unknown[] }>('/migration/status');
-      if (res.success) setMigrations(res.data.migrations);
-    } catch (error) {
-      console.error('Failed to load migration status:', error);
-    }
+  const fetchExport = async () => {
+    const result = await exportQuery.refetch();
+    if (result.data !== undefined) setExportData(result.data);
   };
 
-  const runGitOp = async (op: 'commit' | 'push' | 'pull', body: Record<string, unknown> = {}) => {
-    if (!currentLibrary?.id || gitBusy) return;
-    setGitBusy(true);
-    setGitNotice('');
-    try {
-      const res = await api.post<unknown>(`/git/${currentLibrary.id}/${op}`, body);
-      if (res.success) {
-        setGitNotice(
-          op === 'commit'
-            ? t('sections.diagnostics.msgCommitted')
-            : op === 'push'
-              ? t('sections.diagnostics.msgPushed')
-              : t('sections.diagnostics.msgPulled')
-        );
-        setShowCommit(false);
-        setCommitMessage('');
-        fetchIntegrations(currentLibrary.id);
-      } else {
-        setGitNotice(res.error?.message || t('sections.diagnostics.messageActionFailed', { op }));
-      }
-    } catch (error) {
+  // Git write ops as a mutation; invalidates only the git slice on success.
+  const gitOpMutation = useMutation({
+    mutationFn: async ({
+      op,
+      body,
+    }: { op: 'commit' | 'push' | 'pull'; body: Record<string, unknown> }) =>
+      unwrap(await api.post<unknown>(`/git/${libraryId}/${op}`, body)),
+    onSuccess: (_data, { op }) => {
       setGitNotice(
-        error instanceof Error
+        op === 'commit'
+          ? t('sections.diagnostics.msgCommitted')
+          : op === 'push'
+            ? t('sections.diagnostics.msgPushed')
+            : t('sections.diagnostics.msgPulled')
+      );
+      setShowCommit(false);
+      setCommitMessage('');
+      queryClient.invalidateQueries({ queryKey: ['diagnostics', 'git', libraryId] });
+    },
+    onError: (error, { op }) => {
+      setGitNotice(
+        error instanceof Error && error.message
           ? error.message
           : t('sections.diagnostics.messageActionFailed', { op })
       );
-    } finally {
-      setGitBusy(false);
-    }
+    },
+  });
+  const gitBusy = gitOpMutation.isPending;
+
+  const runGitOp = (op: 'commit' | 'push' | 'pull', body: Record<string, unknown> = {}) => {
+    if (!libraryId || gitBusy) return;
+    setGitNotice('');
+    gitOpMutation.mutate({ op, body });
   };
 
   const formatBytes = (bytes: number) => {
