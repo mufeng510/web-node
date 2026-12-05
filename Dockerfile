@@ -24,6 +24,10 @@ RUN bun run openapi:generate
 # Build frontend
 RUN bunx vite build
 
+# Prune devDependencies before the runtime stage copies node_modules.
+# drizzle-kit stays installed: docker-entrypoint.sh runs migrations at startup.
+RUN rm -rf node_modules && bun install --frozen-lockfile --production
+
 # Stage 2: Production image
 FROM oven/bun:1-alpine AS runner
 
@@ -48,8 +52,12 @@ COPY --from=builder --chown=webnote:webnote /app/package.json ./
 # Copy backend source (needed for Bun to run TypeScript directly)
 COPY --from=builder --chown=webnote:webnote /app/src/backend ./src/backend
 
-# Copy scripts
-COPY --from=builder --chown=webnote:webnote /app/scripts ./scripts
+# Shared contract layer + tsconfig (Bun resolves the @shared/* path alias from it)
+COPY --from=builder --chown=webnote:webnote /app/src/shared ./src/shared
+COPY --from=builder --chown=webnote:webnote /app/tsconfig.json ./
+
+# Copy only the migration script used by the entrypoint
+COPY --from=builder --chown=webnote:webnote /app/scripts/db:migrate.ts ./scripts/db:migrate.ts
 
 # Copy Drizzle config and migrations
 COPY --from=builder --chown=webnote:webnote /app/drizzle.config.ts ./
