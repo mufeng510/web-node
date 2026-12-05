@@ -16,7 +16,11 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   projects: CI
-    ? [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }]
+    ? [
+        { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+        // Mobile layout regression: same specs, touch viewport, drawer UI.
+        { name: 'mobile-chrome', use: { ...devices['Pixel 5'] } },
+      ]
     : [
         { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
         { name: 'firefox', use: { ...devices['Desktop Firefox'] } },

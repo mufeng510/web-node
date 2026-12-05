@@ -152,12 +152,22 @@ async function ensureLibraryExists(
 }
 
 test.describe('Authentication', () => {
-  test('should redirect to setup on first visit', async ({ page }) => {
+  // Projects share one backend/DB: only the first project sees a fresh install.
+  async function needsSetup(request: import('@playwright/test').APIRequestContext) {
+    const res = await request.get('/api/v1/auth/setup-status');
+    const body = (await res.json()) as { data?: { needsSetup?: boolean } };
+    return body.data?.needsSetup === true;
+  }
+
+  test('should redirect to setup on first visit', async ({ page, request }) => {
+    const fresh = await needsSetup(request);
     await page.goto('/');
-    await expect(page).toHaveURL('/setup');
+    // Fresh install -> wizard; already initialized -> login.
+    await expect(page).toHaveURL(fresh ? '/setup' : '/login');
   });
 
-  test('should complete setup wizard', async ({ page }) => {
+  test('should complete setup wizard', async ({ page, request }) => {
+    test.skip(!(await needsSetup(request)), 'already initialized by an earlier project');
     await page.goto('/setup');
     await page.fill('input[type="email"]', 'admin@example.com');
     await page.fill('input[type="password"]', 'password123');
@@ -173,14 +183,21 @@ test.describe('Library Management', () => {
   });
 
   test('should create a new library', async ({ page }) => {
-    await createLibraryViaUI(page, 'Test Library', 'test-library');
+    // Unique per run: projects share one backend/DB, so a fixed name collides.
+    const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await createLibraryViaUI(page, `Test Library ${suffix}`, `test-library-${suffix}`);
   });
 });
 
 test.describe('Editor', () => {
   test.beforeEach(async ({ page }) => {
     await ensureAuthenticated(page);
-    await ensureLibraryExists(page, 'Test Library Editor', 'test-library-editor');
+    const suffix = `${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    await ensureLibraryExists(
+      page,
+      `Test Library Editor ${suffix}`,
+      `test-library-editor-${suffix}`
+    );
   });
 
   test('should create and edit a note', async ({ page }) => {
