@@ -16,7 +16,6 @@ import {
   sessionPayloadSchema,
   setupSchema,
   setupStatusSchema,
-  userDtoSchema,
 } from '@shared/schemas/auth';
 import { createConversationSchema, updateConversationSchema } from '@shared/schemas/conversations';
 import {
@@ -47,7 +46,6 @@ const registry = new OpenAPIRegistry();
 registry.register('LoginRequest', loginSchema);
 registry.register('SetupRequest', setupSchema);
 registry.register('ChangePasswordRequest', changePasswordSchema);
-registry.register('User', userDtoSchema);
 registry.register('MePayload', meDtoSchema);
 registry.register('SessionPayload', sessionPayloadSchema);
 registry.register('SetupStatus', setupStatusSchema);
@@ -69,6 +67,7 @@ const generated = generator.generateDocument({
     version: '0.9.2',
     description:
       'Browser-first, Self-hosted, Markdown-first, Obsidian-compatible, AI-native personal knowledge base API',
+    license: { name: 'GPL-3.0', url: 'https://www.gnu.org/licenses/gpl-3.0.html' },
   },
   servers: [{ url: 'http://localhost:8080/api/v1', description: 'Development server' }],
 });
@@ -140,18 +139,6 @@ const knownSchemas = {
       updatedAt: { type: 'string' },
     },
   },
-  Message: {
-    type: 'object',
-    properties: {
-      id: { type: 'string' },
-      conversationId: { type: 'string' },
-      role: { type: 'string', enum: ['user', 'assistant', 'system', 'tool'] },
-      content: { type: 'string' },
-      metadata: { type: 'object' },
-      citations: { type: 'array', items: {} },
-      createdAt: { type: 'string' },
-    },
-  },
   Task: {
     type: 'object',
     properties: {
@@ -221,20 +208,6 @@ const knownSchemas = {
       revokedAt: { type: 'string' },
       lastUsedAt: { type: 'string' },
       createdAt: { type: 'string' },
-    },
-  },
-  File: {
-    type: 'object',
-    properties: {
-      id: { type: 'string' },
-      libraryId: { type: 'string' },
-      path: { type: 'string' },
-      name: { type: 'string' },
-      isDir: { type: 'boolean' },
-      size: { type: 'integer' },
-      mimeType: { type: 'string' },
-      mtime: { type: 'string' },
-      frontmatter: { type: 'object' },
     },
   },
 };
@@ -546,7 +519,12 @@ const schemas: Record<string, unknown> = {
 
 const document = {
   ...generated,
-  info: { title: 'Web Note API', version: '0.9.2', description: generated.info.description },
+  info: {
+    title: 'Web Note API',
+    version: '0.9.2',
+    description: generated.info.description,
+    license: { name: 'GPL-3.0', url: 'https://www.gnu.org/licenses/gpl-3.0.html' },
+  },
   servers: [{ url: 'http://localhost:8080/api/v1', description: 'Development server' }],
   components: {
     ...(generated.components ?? {}),
@@ -564,6 +542,18 @@ const sortedSchemas = Object.fromEntries(
   Object.entries(schemas).sort(([a], [b]) => a.localeCompare(b))
 );
 document.components.schemas = sortedSchemas;
+
+// Deterministic operationIds (redocly operation-operationId): method + path.
+const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace']);
+for (const [path, item] of Object.entries(document.paths)) {
+  for (const [method, operation] of Object.entries(item as Record<string, unknown>)) {
+    if (!HTTP_METHODS.has(method)) continue;
+    const op = operation as Record<string, unknown>;
+    if (!op.operationId) {
+      op.operationId = `${method}_${path.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+    }
+  }
+}
 
 const json = JSON.stringify(document, null, 2);
 

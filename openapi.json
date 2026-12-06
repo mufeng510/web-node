@@ -3,7 +3,11 @@
   "info": {
     "title": "Web Note API",
     "version": "0.9.2",
-    "description": "Browser-first, Self-hosted, Markdown-first, Obsidian-compatible, AI-native personal knowledge base API"
+    "description": "Browser-first, Self-hosted, Markdown-first, Obsidian-compatible, AI-native personal knowledge base API",
+    "license": {
+      "name": "GPL-3.0",
+      "url": "https://www.gnu.org/licenses/gpl-3.0.html"
+    }
   },
   "servers": [
     {
@@ -549,38 +553,6 @@
       "Error": {
         "$ref": "#/components/schemas/ApiError"
       },
-      "File": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "libraryId": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "isDir": {
-            "type": "boolean"
-          },
-          "size": {
-            "type": "integer"
-          },
-          "mimeType": {
-            "type": "string"
-          },
-          "mtime": {
-            "type": "string"
-          },
-          "frontmatter": {
-            "type": "object"
-          }
-        }
-      },
       "Library": {
         "type": "object",
         "properties": {
@@ -724,39 +696,6 @@
           "role",
           "createdAt"
         ]
-      },
-      "Message": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "conversationId": {
-            "type": "string"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "user",
-              "assistant",
-              "system",
-              "tool"
-            ]
-          },
-          "content": {
-            "type": "string"
-          },
-          "metadata": {
-            "type": "object"
-          },
-          "citations": {
-            "type": "array",
-            "items": {}
-          },
-          "createdAt": {
-            "type": "string"
-          }
-        }
       },
       "Provider": {
         "type": "object",
@@ -1063,29 +1002,6 @@
           }
         }
       },
-      "User": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "admin",
-              "user"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "email",
-          "role"
-        ]
-      },
       "ZodError": {
         "type": "object",
         "properties": {
@@ -1170,7 +1086,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_health"
       }
     },
     "/auth/setup-status": {
@@ -1260,7 +1177,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_auth_setup_status"
       }
     },
     "/auth/setup": {
@@ -1360,7 +1278,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_auth_setup"
       }
     },
     "/auth/login": {
@@ -1460,7 +1379,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_auth_login"
       }
     },
     "/auth/logout": {
@@ -1537,7 +1457,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_auth_logout"
       }
     },
     "/auth/logout-all": {
@@ -1614,7 +1535,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_auth_logout_all"
       }
     },
     "/auth/change-password": {
@@ -1701,7 +1623,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_auth_change_password"
       }
     },
     "/auth/me": {
@@ -1791,7 +1714,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_auth_me"
       }
     },
     "/libraries": {
@@ -1884,7 +1808,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_libraries"
       },
       "post": {
         "summary": "Create library",
@@ -1982,7 +1907,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_libraries"
       }
     },
     "/libraries/{id}": {
@@ -2082,7 +2008,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_libraries_id"
       },
       "patch": {
         "summary": "Update library",
@@ -2177,7 +2104,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patch_libraries_id"
       },
       "delete": {
         "summary": "Delete library registration",
@@ -2262,7 +2190,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "delete_libraries_id"
       }
     },
     "/libraries/discover": {
@@ -2360,7 +2289,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_libraries_discover"
       }
     },
     "/files/{libraryId}/tree": {
@@ -2458,7 +2388,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_files_libraryId_tree"
       }
     },
     "/search/{libraryId}": {
@@ -2564,7 +2495,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_search_libraryId"
       }
     },
     "/git/{libraryId}/status": {
@@ -2662,7 +2594,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_git_libraryId_status"
       }
     },
     "/ai/providers": {
@@ -2755,7 +2688,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_ai_providers"
       },
       "post": {
         "summary": "Create provider",
@@ -2858,7 +2792,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_ai_providers"
       }
     },
     "/ai/chat/conversations": {
@@ -2986,7 +2921,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_ai_chat_conversations"
       },
       "post": {
         "summary": "Create conversation (ai/chat)",
@@ -3095,7 +3031,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_ai_chat_conversations"
       }
     },
     "/ai/conversations": {
@@ -3223,7 +3160,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_ai_conversations"
       }
     },
     "/ai/conversations/{id}": {
@@ -3323,7 +3261,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_ai_conversations_id"
       },
       "patch": {
         "summary": "Update conversation",
@@ -3418,7 +3357,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patch_ai_conversations_id"
       },
       "delete": {
         "summary": "Delete conversation",
@@ -3503,7 +3443,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "delete_ai_conversations_id"
       }
     },
     "/ai/agent/tasks": {
@@ -3607,7 +3548,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_ai_agent_tasks"
       },
       "post": {
         "summary": "Create agent task",
@@ -3713,7 +3655,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_ai_agent_tasks"
       }
     },
     "/mcp/tokens": {
@@ -3806,7 +3749,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_mcp_tokens"
       },
       "post": {
         "summary": "Create MCP token",
@@ -3912,7 +3856,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "post_mcp_tokens"
       }
     },
     "/diagnostics/health": {
@@ -4000,7 +3945,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_diagnostics_health"
       }
     },
     "/diagnostics/status": {
@@ -4088,7 +4034,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "get_diagnostics_status"
       }
     }
   }
