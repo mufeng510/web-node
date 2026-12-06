@@ -28,6 +28,7 @@ import mcpRoutes from './modules/mcp/routes.js';
 import migrationRoutes from './modules/migration/routes.js';
 import notificationRoutes from './modules/notifications/routes.js';
 import searchRoutes from './modules/search/routes.js';
+import { createCspReportHandler } from './modules/security/csp-report.js';
 import settingsRoutes from './modules/settings/routes.js';
 import taskRoutes from './modules/tasks/routes.js';
 import userRoutes from './modules/users/routes.js';
@@ -58,8 +59,11 @@ export function createApp() {
         "font-src 'self' data:",
         "connect-src 'self'",
         "worker-src 'self' blob:",
+        'report-uri /api/v1/csp-report',
+        'report-to csp-endpoint',
       ].join('; ')
     );
+    c.header('Reporting-Endpoints', 'csp-endpoint="/api/v1/csp-report"');
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('X-Frame-Options', 'DENY');
     c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -72,6 +76,9 @@ export function createApp() {
     await next();
   });
   app.onError(errorHandler);
+  // CSP violation reports: unauthenticated, no CSRF token, must not hit the
+  // audit table. Registered before the audit/CSRF middleware on purpose.
+  app.post('/api/v1/csp-report', createCspReportHandler());
   app.use('*', auditMiddleware());
 
   // CSRF 防护：状态改变方法必须带有效的 x-csrf-token（token 由登录/初始化响应头下发）。

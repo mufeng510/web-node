@@ -66,7 +66,7 @@
 - `script-src 'self'`（无 nonce/`strict-dynamic`；SPA 已去内联脚本）。
 - `applyHeadingIds` 仍 `container.innerHTML`，但**输入已先消毒** + 输出再消毒 + 安全 slug `id`.
 - 仍只**客户端**消毒（笔记仅在 SPA 渲染）；若未来做 SSR/邮件/其他客户端，指南建议**服务端也消毒**（defence in depth）。
-- `default-src`/`connect-src 'self'`、无 `report-to`（未加 CSP reporting endpoint；可后续 Phase-2 report-only 收敛）。
+- `default-src`/`connect-src 'self'`。**CSP reporting 已加（2026-12-06）**：`report-uri /api/v1/csp-report` + `report-to csp-endpoint` + `Reporting-Endpoints: csp-endpoint="/api/v1/csp-report"`；接收端点在 CSRF/审计中间件**之前**注册（浏览器上报不带 CSRF、不得写审计表），带**每 IP 限流（20/分钟）+ 8KB 体积上限 + 截断日志**（不落库），见 `src/backend/modules/security/csp-report.ts`。未做 report-only 分阶段收敛。
 
 ### Modern Web Guidance
 - 查 `sanitize-untrusted-html` + `security`. 
