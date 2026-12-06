@@ -64,7 +64,7 @@ const generated = generator.generateDocument({
   openapi: '3.0.3',
   info: {
     title: 'Web Note API',
-    version: '0.9.2',
+    version: '0.11.3',
     description:
       'Browser-first, Self-hosted, Markdown-first, Obsidian-compatible, AI-native personal knowledge base API',
     license: { name: 'GPL-3.0', url: 'https://www.gnu.org/licenses/gpl-3.0.html' },
@@ -521,7 +521,7 @@ const document = {
   ...generated,
   info: {
     title: 'Web Note API',
-    version: '0.9.2',
+    version: '0.11.3',
     description: generated.info.description,
     license: { name: 'GPL-3.0', url: 'https://www.gnu.org/licenses/gpl-3.0.html' },
   },

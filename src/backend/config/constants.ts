@@ -1,6 +1,6 @@
 export const APP_CONSTANTS = {
   NAME: 'Web Note',
-  VERSION: '0.1.0',
+  VERSION: '0.11.3',
   API_PREFIX: '/api/v1',
 
   DATA_ROOT_NAME: 'data',
