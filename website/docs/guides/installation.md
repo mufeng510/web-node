@@ -20,7 +20,7 @@ See [Getting Started](/docs/getting-started#quick-start-with-docker-compose).
 version: '3.8'
 services:
   webnote:
-    image: ghcr.io/web-note/web-note:latest
+    image: ghcr.io/mufeng510/web-note:latest
     container_name: webnote
     expose:
       - "8080"
@@ -62,7 +62,7 @@ networks:
 version: '3.8'
 services:
   webnote:
-    image: ghcr.io/web-note/web-note:latest
+    image: ghcr.io/mufeng510/web-note:latest
     container_name: webnote
     expose:
       - "8080"
@@ -154,7 +154,7 @@ spec:
     spec:
       containers:
       - name: webnote
-        image: ghcr.io/web-note/web-note:latest
+        image: ghcr.io/mufeng510/web-note:latest
         ports:
         - containerPort: 8080
         env:
