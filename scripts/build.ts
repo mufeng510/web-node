@@ -24,7 +24,11 @@ async function main() {
   await $`bun run lint`.cwd(ROOT);
 
   console.log('🧪 Running tests...');
-  await $`bun run test`.cwd(ROOT);
+  // The release workflow exports NODE_ENV=production for the whole build step.
+  // Tests must never inherit it: React's production build drops act(...) and
+  // Vite resolves node builtins as browser stubs (node:crypto breaks). Vitest
+  // only defaults NODE_ENV to 'test' when it is unset, so override explicitly.
+  await $`bun run test`.cwd(ROOT).env({ ...process.env, NODE_ENV: 'test' });
 
   console.log('🏗️  Building frontend...');
   await $`bunx vite build`.cwd(ROOT);
