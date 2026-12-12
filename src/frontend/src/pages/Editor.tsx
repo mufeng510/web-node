@@ -35,7 +35,7 @@ import { Textarea } from '../components/ui/Textarea';
 import { ToolbarButton } from '../components/ui/ToolbarButton';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { useTranslation } from '../hooks/useTranslation';
-import { onFileDeleted } from '../lib/fileEvents';
+import { isDeletedCurrentNote, onFileDeleted } from '../lib/fileEvents';
 import { outlineOf } from '../lib/markdownOutline';
 import { encodePath } from '../lib/path';
 import { renderMarkdown } from '../lib/renderMarkdown';
@@ -76,18 +76,32 @@ export function Editor() {
   const isDesktop = useMediaQuery('(min-width: 1024px)');
   const [view, setView] = useState<EditorView>(() => (isDesktop ? 'split' : 'preview'));
   const splitRef = useRef<HTMLDivElement>(null);
-  const [splitSize, setSplitSize] = useState<number | null>(null);
+  /**
+   * 编辑区占分栏宽度的比例，0.5 即平分。按比例而不是像素保存：
+   * 右栏开合或窗口缩放后，两栏仍保持这个比例。
+   */
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [splitWidth, setSplitWidth] = useState<number | null>(null);
 
+  // 分栏容器的实际宽度：右侧大纲栏出现/消失和窗口缩放都会改变它。
+  // 之前只在挂载时按当时宽度播种一次像素值，右栏一开，编辑区就比预览宽得多。
   useEffect(() => {
-    if (!isDesktop) {
-      setSplitSize(null);
+    const el = splitRef.current;
+    if (!isDesktop || !el) {
+      setSplitWidth(null);
       return;
     }
-    const el = splitRef.current;
-    // Seed 50/50 once; after that the user's own drag wins, so their split
-    // survives window resizes the way the sidebar width does.
-    if (el) setSplitSize((current) => current ?? Math.round(el.clientWidth / 2));
+    const measure = () => setSplitWidth(Math.round(el.clientWidth));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [isDesktop]);
+
+  const splitSize = splitWidth === null ? null : Math.round(splitWidth * splitRatio);
+  // 两栏都至少留 280px（分隔条占 6px），否则拖动会把另一栏挤没。
+  const splitMax = splitWidth === null ? 640 : Math.max(280, splitWidth - 286);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [fileExists, setFileExists] = useState(false);
@@ -126,7 +140,9 @@ export function Editor() {
   useEffect(
     () =>
       onFileDeleted(({ libraryId: deletedLibrary, path }) => {
-        if (deletedLibrary !== libraryId || path !== splatRef.current) return;
+        // Deleting a folder also deletes every note under it, so match by
+        // prefix: the cleanup flush must not recreate the note via POST.
+        if (deletedLibrary !== libraryId || !isDeletedCurrentNote(splatRef.current, path)) return;
         fileExistsRef.current = false;
         savedContentRef.current = contentRef.current;
         setFileExists(false);
@@ -679,8 +695,12 @@ export function Editor() {
           <Resizable
             orientation="horizontal"
             size={splitSize ?? 0}
-            onSizeChange={setSplitSize}
+            onSizeChange={(size) => {
+              if (splitWidth) setSplitRatio(size / splitWidth);
+            }}
+            onReset={() => setSplitRatio(0.5)}
             min={280}
+            max={splitMax}
             firstLabel={t('editor.firstLabelResizeEditorPanes')}
             className="h-full"
             first={editorPane}

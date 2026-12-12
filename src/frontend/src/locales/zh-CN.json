@@ -584,7 +584,6 @@
       "ariaSwitchToLight": "切换到浅色主题",
       "ariaSwitchToDark": "切换到深色主题",
       "labelFiles": "文件",
-      "ariaNewNoteSidebar": "新建笔记",
       "ariaExpandSidebar": "展开侧边栏",
       "ariaCollapseSidebar": "折叠侧边栏",
       "ariaMainNav": "主导航",
@@ -608,7 +607,8 @@
       "createNote": "创建笔记以查看文件。",
       "labelAccount": "账号",
       "labelAllSettings": "全部设置",
-      "labelLogout": "登出"
+      "labelLogout": "登出",
+      "ariaNewEntrySidebar": "新建笔记或文件夹"
     },
     "ui": {
       "spinnerLoading": "加载",
@@ -638,7 +638,23 @@
       "deleteFile": "删除文件",
       "confirmDelete": "确定要删除“{{name}}”吗？文件会被移入回收站。",
       "deleting": "删除中…",
-      "errorDeleteFailed": "删除失败"
+      "errorDeleteFailed": "删除失败",
+      "deleteFolder": "删除文件夹",
+      "confirmDeleteFolder": "确定要删除文件夹“{{name}}”吗？其中的所有内容都会被移入回收站。",
+      "ariaCreateInFolder": "在 {{name}} 中新建",
+      "newEntryInFolder": "在“{{name}}”中新建",
+      "newEntryInRoot": "在根目录新建",
+      "entryType": "类型",
+      "typeNote": "笔记",
+      "typeFolder": "文件夹",
+      "nameLabel": "名称",
+      "namePlaceholderNote": "例如：读书笔记.md",
+      "namePlaceholderFolder": "例如：读书笔记",
+      "errorNameRequired": "请输入名称",
+      "errorNameInvalid": "名称不能包含 / 或 \\，也不能是 . 或 ..",
+      "errorNameExists": "同名文件或文件夹已存在",
+      "errorCreateFailed": "创建失败",
+      "newEntryDescription": "输入名称并选择类型，内容会创建在当前文件夹中。"
     },
     "commandPalette": {
       "label": "命令面板",

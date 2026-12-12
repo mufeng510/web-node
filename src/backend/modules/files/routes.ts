@@ -17,9 +17,10 @@ import {
   ValidationError,
 } from '../../utils/errors.js';
 import { createId } from '../../utils/id.js';
-import { getAbsolutePath, getLibraryRoot, getRelativePath } from '../../utils/path.js';
+import { getAbsolutePath, getLibraryRoot } from '../../utils/path.js';
 import { checkLibraryAccess } from '../libraries/access.js';
 import { readLibraryConfig } from '../libraries/config.js';
+import { getTrashRelativePath, rewriteChildPath } from './trash.js';
 
 const fileRoutes = new Hono<Env>();
 
@@ -37,7 +38,7 @@ async function updateChildPaths(
   for (const child of children) {
     await db
       .update(files)
-      .set({ path: `${newPrefix}${child.path.slice(oldPrefix.length)}`, updatedAt: new Date() })
+      .set({ path: rewriteChildPath(child.path, oldPrefix, newPrefix), updatedAt: new Date() })
       .where(eq(files.id, child.id));
   }
 }
@@ -396,33 +397,59 @@ fileRoutes.delete('/:libraryId/:filePath{.+$}', async (c) => {
   const config = await readLibraryConfig(library.path);
   if (config?.readOnly) throw new AuthorizationError('Library is read-only');
 
-  const db = getDb();
-  const existing = await db.query.files.findFirst({
-    where: and(eq(files.libraryId, libraryId), eq(files.path, filePath)),
-  });
-  if (!existing) throw new NotFoundError('File', filePath);
+  // 以磁盘为准之后，没有 files 行的系统目录也会被当成可删目标；
+  // .webnote 存着回收站/配置/索引，永远不是用户内容。
+  if (filePath.split('/')[0] === '.webnote') {
+    throw new ValidationError('Cannot delete the library system directory');
+  }
+
+  const absolutePath = getAbsolutePath(library.path, filePath);
+  // 父目录通常只有磁盘上的文件、没有 files 行（编辑器保存时只建目录），
+  // 所以以磁盘为准判断目标是否存在，数据库行不再是删除的前置条件。
+  try {
+    await stat(absolutePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new NotFoundError('File', filePath);
+    }
+    throw error;
+  }
 
   const libraryRoot = getLibraryRoot(library.path);
   const trashDir = join(libraryRoot, '.webnote', 'trash');
   // createId() 带时间戳 + 实例号 + 递增计数，保证同毫秒/同名文件不互相覆盖
-  const trashName = `${Date.now()}_${filePath.replace(/[\\/]/g, '_')}_${createId()}`;
-  const trashPath = join(trashDir, trashName);
+  const trashRelativePath = getTrashRelativePath(filePath);
+  const trashPath = join(libraryRoot, ...trashRelativePath.split('/'));
   await mkdir(trashDir, { recursive: true });
-  await rename(getAbsolutePath(library.path, filePath), trashPath);
+  try {
+    await rename(absolutePath, trashPath);
+  } catch (error) {
+    // 目标在 stat 之后被并发删除：按不存在处理而不是 500。
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new NotFoundError('File', filePath);
+    }
+    throw error;
+  }
 
-  // trashPath 已经含 .webnote/trash/，这里只需取相对库根的单一路径
-  const trashRelativePath = getRelativePath(libraryRoot, trashPath);
-  await db
-    .update(files)
-    .set({ path: trashRelativePath, updatedAt: new Date() })
-    .where(eq(files.id, existing.id));
+  const db = getDb();
+  const existing = await db.query.files.findFirst({
+    where: and(eq(files.libraryId, libraryId), eq(files.path, filePath)),
+  });
+  if (existing) {
+    await db
+      .update(files)
+      .set({ path: trashRelativePath, updatedAt: new Date() })
+      .where(eq(files.id, existing.id));
+  }
+  // 文件夹自身的行可能不存在，但其子文件的行仍指向旧前缀，必须一起搬走。
+  await updateChildPaths(db, libraryId, filePath, trashRelativePath);
 
   auditLog({
     userId,
     libraryId,
     action: 'file.delete',
     resourceType: 'file',
-    resourceId: existing.id,
+    resourceId: existing?.id,
     metadata: { path: filePath, trashPath },
   });
 

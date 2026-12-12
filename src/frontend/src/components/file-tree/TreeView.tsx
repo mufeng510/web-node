@@ -7,8 +7,9 @@ import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Spinner } from '../ui/Spinner';
+import { CreateEntryDialog } from './CreateEntryDialog';
 import { TreeNodeItem } from './TreeNodeItem';
-import type { TreeNode } from './useFileTree';
+import { type TreeNode, collectPaths } from './useFileTree';
 
 export interface TreeViewProps {
   nodes: TreeNode[];
@@ -23,6 +24,8 @@ export interface TreeViewProps {
   libraryId?: string;
   /** Called after a successful delete so the owner can leave a deleted note. */
   onDeleted?: (node: TreeNode) => void;
+  /** Called after a note was created from a folder row, so the owner can open it. */
+  onNoteCreated?: (path: string) => void;
 }
 
 function ancestorPaths(relativePath: string): string[] {
@@ -60,15 +63,19 @@ export function TreeView({
   onRetry,
   libraryId,
   onDeleted,
+  onNoteCreated,
 }: TreeViewProps) {
   const { t } = useTranslation();
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TreeNode | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** Folder to create in; `null` keeps the create dialog closed. */
+  const [createBasePath, setCreateBasePath] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const activePathRef = useRef<string | null>(null);
 
   const visibleNodes = useMemo(() => flattenVisible(nodes, expanded), [nodes, expanded]);
+  const allPaths = useMemo(() => collectPaths(nodes), [nodes]);
   const activePath = focusedPath ?? selectedPath ?? visibleNodes[0]?.relativePath ?? null;
   activePathRef.current = activePath;
 
@@ -200,7 +207,7 @@ export function TreeView({
         else onOpenFile(node);
         break;
       case 'Delete':
-        if (!node.isDir && libraryId) {
+        if (libraryId) {
           event.preventDefault();
           setDeleteError(null);
           setPendingDelete(node);
@@ -225,6 +232,7 @@ export function TreeView({
             tabbable={activePath === node.relativePath}
             onToggle={toggle}
             onOpen={onOpenFile}
+            onCreate={(node) => setCreateBasePath(node.relativePath)}
             onDelete={(node) => {
               setDeleteError(null);
               setPendingDelete(node);
@@ -301,9 +309,17 @@ export function TreeView({
       >
         <Dialog.Content size="sm" data-confirm-dialog="true">
           <Dialog.Header>
-            <Dialog.Title>{t('components.fileTree.deleteFile')}</Dialog.Title>
+            <Dialog.Title>
+              {pendingDelete?.isDir
+                ? t('components.fileTree.deleteFolder')
+                : t('components.fileTree.deleteFile')}
+            </Dialog.Title>
             <Dialog.Description>
-              {t('components.fileTree.confirmDelete', { name: pendingDelete?.name ?? '' })}
+              {pendingDelete?.isDir
+                ? t('components.fileTree.confirmDeleteFolder', {
+                    name: pendingDelete?.name ?? '',
+                  })
+                : t('components.fileTree.confirmDelete', { name: pendingDelete?.name ?? '' })}
             </Dialog.Description>
           </Dialog.Header>
           {deleteError && (
@@ -326,6 +342,22 @@ export function TreeView({
           </Dialog.Footer>
         </Dialog.Content>
       </Dialog>
+      {libraryId && (
+        <CreateEntryDialog
+          libraryId={libraryId}
+          basePath={createBasePath}
+          existingPaths={allPaths}
+          onClose={() => setCreateBasePath(null)}
+          onCreated={(entry) => {
+            // Reveal the new entry: every ancestor of the path, plus the folder itself.
+            const ancestors = ancestorPaths(entry.path);
+            onExpandedChange(
+              new Set([...expanded, ...ancestors, ...(entry.isDir ? [entry.path] : [])])
+            );
+            if (!entry.isDir) onNoteCreated?.(entry.path);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -1,13 +1,14 @@
 import { PanelLeftOpen, Plus } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from '../../hooks/useTranslation';
 import { isDeletedCurrentNote } from '../../lib/fileEvents';
 import { cn } from '../../lib/utils';
 import { routes } from '../../routes';
+import { CreateEntryDialog } from '../file-tree/CreateEntryDialog';
 import { TreeView } from '../file-tree/TreeView';
 import { readExpanded, writeExpanded } from '../file-tree/expandedState';
-import { type TreeNode, useFileTree } from '../file-tree/useFileTree';
+import { type TreeNode, collectPaths, useFileTree } from '../file-tree/useFileTree';
 import { LibrarySwitcher } from '../library/LibrarySwitcher';
 import { WORKSPACE_NAV } from './navConfig';
 
@@ -51,6 +52,9 @@ export function LeftSidebar({
 
   const { tree, isLoading, error, refetch } = useFileTree(libraryId);
   const [expanded, setExpanded] = useState<Set<string>>(() => readExpanded(libraryId));
+  /** Folder to create in from the header +; '' is the root, `null` is closed. */
+  const [createBasePath, setCreateBasePath] = useState<string | null>(null);
+  const allPaths = useMemo(() => collectPaths(tree), [tree]);
 
   useEffect(() => {
     setExpanded(readExpanded(libraryId));
@@ -135,8 +139,8 @@ export function LeftSidebar({
             {libraryId && (
               <button
                 type="button"
-                onClick={() => navigate(routes.editor(libraryId), { state: { newNote: true } })}
-                aria-label={t('components.layout.ariaNewNoteSidebar')}
+                onClick={() => setCreateBasePath('')}
+                aria-label={t('components.layout.ariaNewEntrySidebar')}
                 className="p-1 rounded-md text-fg-muted hover:text-fg hover:bg-bg-hover transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
@@ -155,7 +159,26 @@ export function LeftSidebar({
             onRetry={() => void refetch()}
             libraryId={libraryId}
             onDeleted={handleDeleted}
+            onNoteCreated={(path) => {
+              if (libraryId) navigate(routes.editor(libraryId, path));
+            }}
           />
+          {libraryId && (
+            <CreateEntryDialog
+              libraryId={libraryId}
+              basePath={createBasePath}
+              existingPaths={allPaths}
+              onClose={() => setCreateBasePath(null)}
+              onCreated={(entry) => {
+                if (entry.isDir) {
+                  // Reveal the new folder in the tree.
+                  handleExpandedChange(new Set(expanded).add(entry.path));
+                } else if (libraryId) {
+                  navigate(routes.editor(libraryId, entry.path));
+                }
+              }}
+            />
+          )}
         </>
       )}
 

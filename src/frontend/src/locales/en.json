@@ -584,7 +584,6 @@
       "ariaSwitchToLight": "Switch to light theme",
       "ariaSwitchToDark": "Switch to dark theme",
       "labelFiles": "Files",
-      "ariaNewNoteSidebar": "New note",
       "ariaExpandSidebar": "Expand sidebar",
       "ariaCollapseSidebar": "Collapse sidebar",
       "ariaMainNav": "Main navigation",
@@ -608,7 +607,8 @@
       "createNote": "Create a note to see it appear here.",
       "labelAccount": "Account",
       "labelAllSettings": "All settings",
-      "labelLogout": "Logout"
+      "labelLogout": "Logout",
+      "ariaNewEntrySidebar": "New note or folder"
     },
     "ui": {
       "spinnerLoading": "Loading",
@@ -638,7 +638,23 @@
       "deleteFile": "Delete file",
       "confirmDelete": "Delete “{{name}}”? The file will be moved to trash.",
       "deleting": "Deleting…",
-      "errorDeleteFailed": "Failed to delete"
+      "errorDeleteFailed": "Failed to delete",
+      "deleteFolder": "Delete folder",
+      "confirmDeleteFolder": "Delete folder “{{name}}”? Everything inside will be moved to trash.",
+      "ariaCreateInFolder": "Create inside {{name}}",
+      "newEntryInFolder": "New in “{{name}}”",
+      "newEntryInRoot": "New at root",
+      "entryType": "Type",
+      "typeNote": "Note",
+      "typeFolder": "Folder",
+      "nameLabel": "Name",
+      "namePlaceholderNote": "e.g. reading-notes.md",
+      "namePlaceholderFolder": "e.g. reading-notes",
+      "errorNameRequired": "Enter a name",
+      "errorNameInvalid": "The name cannot contain / or \\ and cannot be . or ..",
+      "errorNameExists": "A file or folder with this name already exists",
+      "errorCreateFailed": "Failed to create",
+      "newEntryDescription": "Enter a name and pick a type; the entry is created in the current folder."
     },
     "commandPalette": {
       "label": "Command palette",

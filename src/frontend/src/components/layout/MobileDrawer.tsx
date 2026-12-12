@@ -52,7 +52,7 @@ export function MobileDrawer({
 
   const handleOpenFile = (node: TreeNode) => {
     if (!activeLibraryId) return;
-    navigate(`/editor/${activeLibraryId}/${node.relativePath}`);
+    navigate(routes.editor(activeLibraryId, node.relativePath));
     onClose();
   };
 
@@ -206,6 +206,10 @@ export function MobileDrawer({
                   error={null}
                   libraryId={activeLibraryId}
                   onDeleted={handleDeleted}
+                  onNoteCreated={(path) => {
+                    navigate(routes.editor(activeLibraryId, path));
+                    onClose();
+                  }}
                 />
               </div>
             )}

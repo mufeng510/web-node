@@ -117,8 +117,8 @@ describe('file tree delete', () => {
       'button[aria-label="Delete readme.md"]'
     ) as HTMLButtonElement;
     expect(deleteButton).toBeTruthy();
-    // Folders have no delete button.
-    expect(container.querySelector('button[aria-label="Delete projects"]')).toBeNull();
+    // Folders get a delete control too: deleting one removes its subtree.
+    expect(container.querySelector('button[aria-label="Delete projects"]')).toBeTruthy();
 
     const getsBefore = mockedGet.mock.calls.length;
     click(deleteButton);
@@ -139,6 +139,24 @@ describe('file tree delete', () => {
     await waitFor(() => !container.textContent?.includes('Delete file'));
     // The tree query is invalidated so the deleted node disappears.
     await waitFor(() => mockedGet.mock.calls.length > getsBefore);
+  });
+
+  it('deletes a folder and its subtree after confirmation', async () => {
+    renderSidebar();
+    await waitFor(() => container.textContent?.includes('projects') ?? false);
+
+    click(container.querySelector('button[aria-label="Delete projects"]') as Element);
+    await waitFor(() => container.textContent?.includes('Delete folder') ?? false);
+    expect(container.textContent).toContain('Everything inside will be moved to trash');
+    expect(mockedDelete).not.toHaveBeenCalled();
+
+    const confirmButton = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Delete'
+    ) as HTMLButtonElement;
+    click(confirmButton);
+
+    await waitFor(() => mockedDelete.mock.calls.length > 0);
+    expect(mockedDelete).toHaveBeenCalledWith('/files/lib-1/projects');
   });
 
   it('encodes each path segment while keeping slashes', async () => {

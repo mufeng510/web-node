@@ -19,6 +19,19 @@ interface TreeResponse {
   data: { tree: TreeNode[] };
 }
 
+/** Every relative path in the tree, for duplicate checks before creating an entry. */
+export function collectPaths(nodes: TreeNode[]): Set<string> {
+  const paths = new Set<string>();
+  const walk = (list: TreeNode[]) => {
+    for (const node of list) {
+      paths.add(node.relativePath);
+      if (node.children) walk(node.children);
+    }
+  };
+  walk(nodes);
+  return paths;
+}
+
 export function useFileTree(libraryId: string | undefined) {
   const query = useQuery({
     queryKey: ['file-tree', libraryId],

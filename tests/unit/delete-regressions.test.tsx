@@ -99,6 +99,32 @@ describe('delete regressions', () => {
     expect(mockedPatch).not.toHaveBeenCalled();
   });
 
+  it('删除笔记所在的文件夹后，卸载编辑器也不会重建文件', async () => {
+    mockedGet.mockResolvedValue({ success: true, data: { content: '# hello' } });
+    current = mount(
+      <MemoryRouter initialEntries={['/editor/lib-1/notes/test.md']}>
+        <Routes>
+          <Route path="/editor/:libraryId" element={<Editor />} />
+          <Route path="/editor/:libraryId/*" element={<Editor />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await flush();
+    await flush();
+
+    const textarea = current.container.querySelector('textarea') as HTMLTextAreaElement;
+    editToDirty(textarea, '# hello\nunsaved');
+
+    // 文件树删除了父文件夹：信号里是文件夹路径，不是笔记的完整路径
+    act(() => notifyFileDeleted('lib-1', 'notes'));
+    act(() => current?.root.unmount());
+    current = null;
+    await flush();
+
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(mockedPatch).not.toHaveBeenCalled();
+  });
+
   it('没有删除信号时，卸载编辑器仍会保存未落盘内容（防止上面的用例假通过）', async () => {
     mockedGet.mockResolvedValue({ success: true, data: { content: '# hello' } });
     current = mount(

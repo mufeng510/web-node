@@ -45,6 +45,9 @@ vi.mock('@backend/db/index.js', () => ({
         return { where: async () => {} };
       },
     }),
+    select: () => ({
+      from: () => ({ where: async () => [] }),
+    }),
     insert: () => ({ values: async () => {} }),
   }),
   closeDb: vi.fn(),
